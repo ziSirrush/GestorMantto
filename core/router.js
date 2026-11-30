@@ -26,6 +26,12 @@
     'experimental-ns-equipos-parados':'Equipos Parados · NS',
     'experimental-atencion-prioritaria':'Atención Prioritaria', 'experimental-resumen-dia':'Resumen del Día',
     'experimental-entregas-recientes':'Entregas Recientes',
+    'operacion-portal-resumen-dia':'Resumen del día (Portal)',
+    'operacion-portal-alertas-prioritarias':'Alertas prioritarias (Portal)',
+    'operacion-portal-equipos-detenidos':'Equipos detenidos (Portal)',
+    'operacion-portal-equipos-criticos':'Equipos críticos (Portal)',
+    'operacion-portal-tickets-abiertos':'Tickets abiertos (Portal)',
+    'operacion-portal-infografias':'Infografías (Portal)',
     'portal-blt-jf-movimientos-portafolio':'Movimientos Portafolio (JF)',
     'portal-blt-jf-portafolio-total':'Portafolio Total (JF)',
     'portal-blt-jf-equipos-criticos':'Equipos Críticos (JF)',
@@ -61,6 +67,15 @@
     'portal-blt-jf-tipos-precalculo',
     'portal-blt-jf-encuestas-satisfaccion',
     'portal-blt-jf-kpis'
+  ]);
+  // Operación Portal: destinos independientes, sin acceso heredado de JF.
+  const OPERACION_PORTAL_ROUTES = new Set([
+    'operacion-portal-resumen-dia',
+    'operacion-portal-alertas-prioritarias',
+    'operacion-portal-equipos-detenidos',
+    'operacion-portal-equipos-criticos',
+    'operacion-portal-tickets-abiertos',
+    'operacion-portal-infografias'
   ]);
   const COBRANZA_ROUTES_UNI = new Set([
     'cobranza-uni-dashboard',
@@ -1122,6 +1137,24 @@
 
   function showPlaceholder(route, payload){
     if(route==='detalle' && showDetalle(payload)) return;
+    // Esta fase registra únicamente contenedores; no solicita datos ni emite pases.
+    if(OPERACION_PORTAL_ROUTES.has(route)){
+      const authorized = window.ManttoPermissions?.canNavigate?.(route)===true;
+      const view = activateViewById(authorized ? 'view-' + route : 'view-placeholder');
+      if(!view)return;
+      if(!authorized){
+        view.innerHTML='<div class="placeholder"><div class="card placeholder-card construction-card"><h1>Acceso restringido</h1><p>No tienes permiso para este módulo de Operación.</p></div></div>';
+        setActiveSide('');
+        updateContext(route, 'Operación · Acceso restringido');
+        return;
+      }
+      view.innerHTML='<div class="placeholder"><div class="card placeholder-card construction-card">' +
+        '<div class="construction-icon">🚧</div><h1>' + safeText(label(route)) + '</h1>' +
+        '<h2>En construcción / En desarrollo</h2><p>El acceso está registrado. La integración de este módulo está pendiente.</p></div></div>';
+      setActiveSide(route);
+      updateContext(route, 'Operación · Módulo en construcción');
+      return;
+    }
     // Las rutas JF no muestran contenido ni placeholders a usuarios sin permiso.
     if(PORTAL_BLT_JF_ROUTES.has(route) && window.ManttoPermissions?.canNavigate?.(route)!==true){
       const view=activateViewById('view-placeholder');

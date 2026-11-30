@@ -222,6 +222,12 @@
 <button class="side-item" data-permission="operacion_callcenter" data-route="callcenter" type="button"><span>☎️</span><b>Dashboard Call Center</b></button>
 <button class="side-item" data-permission="operacion_operativo" data-route="operativo" type="button"><span>📊</span><b>Dashboard Operativo</b></button>
 <button class="side-item" data-permission="operacion_informes" data-permission-code="OPERACION_INFORMES_INFORMES_INFORMES.VER" data-route="informes" type="button"><span>📈</span><b>Informes</b></button>
+<button class="side-item" data-permission="operacion_portal_resumen_del_dia" data-permission-code="OPERACION_PORTAL_RESUMEN_DEL_DIA_ACCESO_VISUAL_MODULO.ACCESO_VISUAL" data-route="operacion-portal-resumen-dia" type="button" hidden><span>📅</span><b>Resumen del día (Portal)</b></button>
+<button class="side-item" data-permission="operacion_portal_alertas_prioritarias" data-permission-code="OPERACION_PORTAL_ALERTAS_PRIORITARIAS_ACCESO_VISUAL_MODULO.ACCESO_VISUAL" data-route="operacion-portal-alertas-prioritarias" type="button" hidden><span>🚨</span><b>Alertas prioritarias (Portal)</b></button>
+<button class="side-item" data-permission="operacion_portal_equipos_detenidos" data-permission-code="OPERACION_PORTAL_EQUIPOS_DETENIDOS_ACCESO_VISUAL_MODULO.ACCESO_VISUAL" data-route="operacion-portal-equipos-detenidos" type="button" hidden><span>⛔</span><b>Equipos detenidos (Portal)</b></button>
+<button class="side-item" data-permission="operacion_portal_equipos_criticos" data-permission-code="OPERACION_PORTAL_EQUIPOS_CRITICOS_ACCESO_VISUAL_MODULO.ACCESO_VISUAL" data-route="operacion-portal-equipos-criticos" type="button" hidden><span>⚠️</span><b>Equipos críticos (Portal)</b></button>
+<button class="side-item" data-permission="operacion_portal_tickets_abiertos" data-permission-code="OPERACION_PORTAL_TICKETS_ABIERTOS_ACCESO_VISUAL_MODULO.ACCESO_VISUAL" data-route="operacion-portal-tickets-abiertos" type="button" hidden><span>🎫</span><b>Tickets abiertos (Portal)</b></button>
+<button class="side-item" data-permission="operacion_portal_infografias" data-permission-code="OPERACION_PORTAL_INFOGRAFIAS_ACCESO_VISUAL_MODULO.ACCESO_VISUAL" data-route="operacion-portal-infografias" type="button" hidden><span>📊</span><b>Infografías (Portal)</b></button>
 </div>
 </section>
 <section class="side-group" data-group="portafolio">
@@ -717,6 +723,12 @@
 <section aria-label="Infografías (JF)" class="view" data-view="portal-blt-jf-infografias" id="view-portal-blt-jf-infografias"></section>
 <section aria-label="Uso de la APP (JF)" class="view" data-view="portal-blt-jf-uso-app" id="view-portal-blt-jf-uso-app"></section>
 <section aria-label="Encuestas de satisfacción (JF)" class="view" data-view="portal-blt-jf-encuestas-satisfaccion" id="view-portal-blt-jf-encuestas-satisfaccion"></section>
+<section aria-label="Resumen del día (Portal)" aria-hidden="true" class="view" data-view="operacion-portal-resumen-dia" id="view-operacion-portal-resumen-dia"></section>
+<section aria-label="Alertas prioritarias (Portal)" aria-hidden="true" class="view" data-view="operacion-portal-alertas-prioritarias" id="view-operacion-portal-alertas-prioritarias"></section>
+<section aria-label="Equipos detenidos (Portal)" aria-hidden="true" class="view" data-view="operacion-portal-equipos-detenidos" id="view-operacion-portal-equipos-detenidos"></section>
+<section aria-label="Equipos críticos (Portal)" aria-hidden="true" class="view" data-view="operacion-portal-equipos-criticos" id="view-operacion-portal-equipos-criticos"></section>
+<section aria-label="Tickets abiertos (Portal)" aria-hidden="true" class="view" data-view="operacion-portal-tickets-abiertos" id="view-operacion-portal-tickets-abiertos"></section>
+<section aria-label="Infografías (Portal)" aria-hidden="true" class="view" data-view="operacion-portal-infografias" id="view-operacion-portal-infografias"></section>
 <section class="view" data-view="placeholder" id="view-placeholder"></section>
 </main>
 </div>
@@ -796,7 +808,7 @@
 <script src="./core/data-sync.js?v=20261127-retiro-exp-f4-v001"></script>
 <script src="./core/human-time.js?v=20260914-horarios-f2-v001"></script>
 <script src="./core/module-loader.js?v=20261130-resumen-foto3-v001"></script>
-<script src="./core/router.js?v=20261127-retiro-exp-f4-v001"></script>
+<script src="./core/router.js?v=20261130-operacion-portal-sidebar-v001"></script>
 <script src="./core/estados-visuales.js?v=20260723-v031-2a"></script>
 <script src="./core/pdf/pdf-engine.js?v=20260914-horarios-f2-v001"></script>
 <script src="./core/rich-text.js?v=20260913-rich-text-v001"></script>
