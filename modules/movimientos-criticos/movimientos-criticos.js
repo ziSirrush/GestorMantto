@@ -1,7 +1,7 @@
 (function(){
   'use strict';
 
-  const MODULE_VERSION = '20261003-fase3-v001';
+  const MODULE_VERSION = '20261130-movimientos-criticos-semanal-v001';
   const CRITICAL_THRESHOLD = 3;
   const state = {
     htmlLoaded:false,
@@ -10,7 +10,16 @@
     movements:[],
     snapshot:[],
     cut:null,
-    loading:false
+    loading:false,
+    contextRevision:0,
+    catalogRevision:0,
+    cutRevision:0,
+    loadingKey:'',
+    weeklyRevision:0,
+    weeklyYear:'',
+    weeklyScope:'',
+    weeklyRows:[],
+    weeklyStatus:'idle'
   };
 
   function API(){ return (window.MANTTO_API_BASE || 'http://localhost:3001').replace(/\/$/, ''); }
@@ -132,12 +141,30 @@
     const type=$('mc-type');
     const zone=$('mc-zone');
 
-    if(year) year.addEventListener('change',function(){ fillWeeks(year.value,''); clearCutView('Selecciona una semana'); });
+    if(year) year.addEventListener('change',function(){
+      fillWeeks(year.value,'');clearCutView('Selecciona una semana');loadWeeklySummary(year.value);
+    });
     if(week) week.addEventListener('change',function(){ loadSelectedCut(); });
     if(type) type.addEventListener('change',applyFilters);
     if(zone) zone.addEventListener('change',applyFilters);
     if(search) search.addEventListener('keydown',function(event){ if(event.key === 'Enter'){ event.preventDefault(); applyFilters(); } });
 
+    $('mc-weekly-body')?.addEventListener('click',function(event){
+      const button=event.target.closest('[data-mc-summary-week]');
+      if(!button||button.disabled||state.weeklyYear!==val('mc-year'))return;
+      const week=button.dataset.mcSummaryWeek;
+      if(!catalogRow(state.weeklyYear,week))return;
+      const select=$('mc-week');if(!select)return;
+      select.value=week;loadSelectedCut();
+    });
+    document.addEventListener('mantto:logout',clearContext);
+    document.addEventListener('mantto:view-user-changed',clearContext);
+    document.addEventListener('mantto:auth-ready',clearContext);
+    document.addEventListener('mantto:permissions-updated',function(){
+      clearContext();
+      if(window.ManttoRouter?.getCurrent?.().route==='movimientos-criticos'&&
+         window.ManttoPermissions?.canNavigate?.('movimientos-criticos')===true)init();
+    });
     const manual=$('mc-manual-cut');
     if(manual) manual.hidden=!isProgrammer();
   }
@@ -174,14 +201,17 @@
 
   async function loadCatalog(options){
     const opts=options || {};
+    const revision=++state.catalogRevision;
+    const context=state.contextRevision;
     const previousYear=val('mc-year');
     const previousWeek=val('mc-week');
     const data=await requestJson('/api/movimientos-criticos/semanas');
+    if(revision!==state.catalogRevision||context!==state.contextRevision)return {stale:true};
     state.catalog=Array.isArray(data.data) ? data.data : [];
 
     let targetYear=opts.anio || (opts.preserveSelection ? previousYear : '');
     let targetWeek=opts.semana || (opts.preserveSelection ? previousWeek : '');
-    if((!targetYear || !targetWeek) && state.catalog.length){
+    if(!catalogRow(targetYear,targetWeek)&&state.catalog.length){
       targetYear=String(state.catalog[0].anio_iso);
       targetWeek=String(state.catalog[0].semana_iso);
     }
@@ -190,7 +220,121 @@
     fillWeeks(targetYear,targetWeek);
     if($('mc-year')) $('mc-year').value=targetYear || '';
     if($('mc-week')) $('mc-week').value=targetWeek || '';
+    loadWeeklySummary(targetYear || '');
     return {anio:targetYear,semana:targetWeek};
+  }
+
+  function parseWeeklyRows(payload,year){
+    if(payload?.ok!==true||payload.mode!=='MOVIMIENTOS_CRITICOS_RESUMEN_SEMANAL_V001'||
+       String(payload.anio_iso)!==String(year)||!Array.isArray(payload.data)||
+       !['CORPORATIVO_HISTORICO','EQUIPOS_VISIBLES_ACTUALES'].includes(payload.alcance))
+      throw new Error('Resumen semanal no disponible en la API.');
+    const seen=new Set();
+    return payload.data.map(row=>{
+      const week=Number(row.semana_iso),total=row.equipos_totales,critical=row.equipos_criticos;
+      if(String(row.anio_iso)!==String(year)||!Number.isInteger(week)||week<1||week>53||seen.has(week))
+        throw new Error('La API devolvió semanas inválidas o duplicadas.');
+      seen.add(week);
+      const valid=Number.isSafeInteger(total)&&total>=0&&Number.isSafeInteger(critical)&&critical>=0&&critical<=total;
+      return {...row,semana_iso:week,equipos_totales:valid?total:null,equipos_criticos:valid?critical:null};
+    }).sort((a,b)=>a.semana_iso-b.semana_iso);
+  }
+  function chartWeeklyMarkup(rows){
+    if(!rows.length||!rows.some(r=>r.equipos_totales!==null))return '';
+    const width=940,height=300,left=74,right=22,top=18,bottom=48;
+    const minWeek=rows[0].semana_iso,maxWeek=rows[rows.length-1].semana_iso;
+    const span=Math.max(1,maxWeek-minWeek);
+    const x=w=>minWeek===maxWeek?(left+width-right)/2:left+(w-minWeek)/span*(width-left-right);
+    const maximum=Math.max(1,...rows.map(r=>r.equipos_totales??0));
+    const magnitude=10**Math.floor(Math.log10(maximum/4));
+    const unit=Math.max(1,Math.ceil(maximum/(4*magnitude))*magnitude);
+    const maxY=unit*4,base=height-bottom;
+    const y=n=>base-n/maxY*(base-top);
+    const parts=['<title>Equipos evaluados y críticos por semana</title>','<desc>Los huecos corresponden a semanas sin datos de corte. Los valores exactos se encuentran en la tabla.</desc>'];
+    for(let i=0;i<=4;i++){
+      const v=i*unit,py=y(v);
+      parts.push('<line class="mc-weekly-chart-grid" x1="'+left+'" y1="'+py+'" x2="'+(width-right)+'" y2="'+py+'"/>',
+        '<text class="mc-weekly-chart-label" x="'+(left-9)+'" y="'+(py+4)+'" text-anchor="end">'+esc(int(v))+'</text>');
+    }
+    parts.push('<line class="mc-weekly-chart-axis" x1="'+left+'" y1="'+top+'" x2="'+left+'" y2="'+base+'"/>',
+      '<line class="mc-weekly-chart-axis" x1="'+left+'" y1="'+base+'" x2="'+(width-right)+'" y2="'+base+'"/>',
+      '<text class="mc-weekly-chart-label" x="16" y="'+((top+base)/2)+'" text-anchor="middle" transform="rotate(-90 16 '+((top+base)/2)+')">Equipos</text>',
+      '<text class="mc-weekly-chart-label" x="'+((left+width-right)/2)+'" y="292" text-anchor="middle">Semanas ISO</text>');
+    const tickStep=Math.max(1,Math.ceil((maxWeek-minWeek+1)/12));
+    for(let week=minWeek;week<=maxWeek;week++){
+      if(week!==maxWeek&&(week-minWeek)%tickStep!==0)continue;
+      parts.push('<text class="mc-weekly-chart-label" x="'+x(week)+'" y="'+(base+18)+'" text-anchor="middle">'+week+'</text>');
+    }
+    for(const [key,color,label] of [['equipos_totales','#15803d','Equipos totales'],['equipos_criticos','#dc2626','Equipos críticos']]){
+      let points=[],prior=null;
+      function flush(){if(points.length>1)parts.push('<polyline class="mc-weekly-chart-series" stroke="'+color+'" points="'+points.join(' ')+'"/>');points=[];}
+      for(const row of rows){
+        const value=row[key],week=row.semana_iso;
+        if(value===null||(prior!==null&&week!==prior+1))flush();
+        if(value===null){prior=null;continue;}
+        points.push(x(week)+','+y(value));prior=week;
+      }
+      flush();
+      for(const row of rows){
+        const value=row[key];if(value===null)continue;
+        parts.push('<circle class="mc-weekly-chart-point" cx="'+x(row.semana_iso)+'" cy="'+y(value)+'" r="4" fill="'+color+'"><title>Semana '+row.semana_iso+' · '+label+': '+esc(int(value))+'</title></circle>');
+      }
+    }
+    return parts.join('');
+  }
+  function renderWeeklySummary(message){
+    const rows=state.weeklyRows,year=state.weeklyYear;
+    text('mc-weekly-title',year?'Evolución semanal · '+year:'Evolución semanal');
+    text('mc-weekly-scope',state.weeklyScope==='CORPORATIVO_HISTORICO'?'Totales históricos corporativos al cierre.':
+      state.weeklyScope==='EQUIPOS_VISIBLES_ACTUALES'?'Equipos evaluados en cada corte que pertenecen a tu alcance vigente.':
+      'Selecciona un año para consultar sus cortes cerrados.');
+    const chart=$('mc-weekly-chart'),wrap=$('mc-weekly-chart-wrap'),body=$('mc-weekly-body');
+    const markup=chartWeeklyMarkup(rows);
+    if(chart)chart.innerHTML=markup;
+    if(wrap)wrap.hidden=!markup;
+    if(!body)return;
+    const selected=val('mc-week');
+    const value=n=>n===null?'—':int(n);
+    if(rows.length){
+      const invalid=rows.filter(r=>r.equipos_totales===null).length;
+      text('mc-weekly-status',int(rows.length)+' cortes cerrados'+(invalid?' · '+invalid+' sin conteos verificables':'')+'.');
+      body.innerHTML=rows.slice().reverse().map(row=>{
+        const active=String(row.semana_iso)===selected;
+        const selectable=Boolean(catalogRow(year,row.semana_iso));
+        return '<tr data-selected="'+active+'"><td><button type="button" class="mc-link" data-mc-summary-week="'+row.semana_iso+'"'+(active?' aria-current="true"':'')+(!selectable?' disabled':'')+'>Semana '+row.semana_iso+'</button></td>'+
+          '<td>'+esc(fmtDate(row.fecha_inicio))+' al '+esc(fmtDate(row.fecha_fin))+'</td>'+
+          '<td class="mc-number mc-total-number">'+esc(value(row.equipos_totales))+'</td>'+
+          '<td class="mc-number mc-critical-number">'+esc(value(row.equipos_criticos))+'</td></tr>';
+      }).join('');
+    }else{
+      const label=message||'No hay cortes cerrados para mostrar.';
+      text('mc-weekly-status',label);
+      body.innerHTML='<tr><td colspan="4" class="mc-empty">'+esc(label)+'</td></tr>';
+    }
+  }
+  async function loadWeeklySummary(year){
+    const revision=++state.weeklyRevision,context=state.contextRevision;
+    state.weeklyYear=String(year||'');state.weeklyRows=[];state.weeklyScope='';state.weeklyStatus='loading';
+    renderWeeklySummary(year?'Consultando cortes cerrados del año…':'Selecciona un año.');
+    if(!year){state.weeklyStatus='idle';return;}
+    try{
+      const payload=await requestJson('/api/movimientos-criticos/resumen-semanal?'+qs({anio:year}));
+      if(revision!==state.weeklyRevision||context!==state.contextRevision||val('mc-year')!==String(year))return;
+      state.weeklyRows=parseWeeklyRows(payload,year);state.weeklyScope=payload.alcance;state.weeklyStatus='ready';
+      renderWeeklySummary();
+    }catch(error){
+      if(revision!==state.weeklyRevision||context!==state.contextRevision)return;
+      state.weeklyRows=[];state.weeklyScope='';state.weeklyStatus='error';
+      renderWeeklySummary('No fue posible consultar el resumen semanal: '+String(error?.message||'Error').slice(0,180));
+    }
+  }
+  function clearContext(){
+    state.contextRevision++;state.catalogRevision++;state.weeklyRevision++;
+    state.catalog=[];state.weeklyRows=[];state.weeklyYear='';state.weeklyScope='';state.weeklyStatus='idle';
+    fillYears('');fillWeeks('','');clearCutView('Sin datos cargados');
+    renderWeeklySummary('Sin datos cargados.');
+    setStatus('loading','Sin datos cargados');
+    const manual=$('mc-manual-cut');if(manual)manual.hidden=!isProgrammer();
   }
 
   function fillZones(){
@@ -329,6 +473,7 @@
   }
 
   function clearCutView(message){
+    state.cutRevision++;state.loading=false;state.loadingKey='';
     state.movements=[];
     state.snapshot=[];
     state.cut=null;
@@ -344,8 +489,11 @@
     const anio=val('mc-year');
     const semana=val('mc-week');
     if(!anio || !semana){ clearCutView('Selecciona un año y una semana'); return; }
-    if(state.loading) return;
-    state.loading=true;
+    const key=anio+'-'+semana;
+    if(state.loading&&state.loadingKey===key)return;
+    const revision=++state.cutRevision,context=state.contextRevision;
+    state.loading=true;state.loadingKey=key;
+    if(state.weeklyStatus==='ready')renderWeeklySummary();
     setStatus('loading','Consultando corte semanal...');
     const body=$('mc-body');
     if(body) body.innerHTML='<tr><td colspan="8" class="mc-empty">Consultando corte semanal...</td></tr>';
@@ -355,6 +503,7 @@
         requestJson('/api/movimientos-criticos?'+query),
         requestJson('/api/movimientos-criticos/snapshot?'+query)
       ]);
+      if(revision!==state.cutRevision||context!==state.contextRevision||val('mc-year')!==anio||val('mc-week')!==semana)return;
       const movementData=results[0] || {};
       const snapshotData=results[1] || {};
       state.movements=Array.isArray(movementData.data) ? movementData.data : [];
@@ -366,6 +515,7 @@
       const lineBase=Boolean(state.cut && state.cut.linea_base);
       setStatus(lineBase ? 'warn' : 'ok', lineBase ? 'Corte base cargado' : 'Corte semanal actualizado');
     }catch(error){
+      if(revision!==state.cutRevision||context!==state.contextRevision)return;
       state.movements=[];state.snapshot=[];state.cut=null;
       renderKpis([]);
       renderCutHeader();
@@ -373,7 +523,7 @@
       text('mc-count','No fue posible cargar el corte');
       setStatus('error',error.message);
     }finally{
-      state.loading=false;
+      if(revision===state.cutRevision){state.loading=false;state.loadingKey='';}
     }
   }
 
@@ -382,6 +532,7 @@
     try{
       setStatus('loading','Actualizando catálogo...');
       const selection=await loadCatalog({preserveSelection:true});
+      if(selection.stale)return;
       if(selection.anio && selection.semana) await loadSelectedCut();
       else{
         clearCutView('No hay cortes semanales disponibles');
@@ -406,6 +557,7 @@
         semana:result && (result.semana_iso || result.semana)
       };
       const selection=await loadCatalog(target.anio && target.semana ? target : {});
+      if(selection.stale)return;
       if(selection.anio && selection.semana) await loadSelectedCut();
       setStatus('ok',result && result.skipped ? 'El corte semanal ya estaba cerrado' : 'Corte semanal generado correctamente');
     }catch(error){
@@ -419,6 +571,7 @@
     try{
       await loadHtml();
       const selection=await loadCatalog({preserveSelection:true});
+      if(selection.stale)return;
       if(selection.anio && selection.semana) await loadSelectedCut();
       else{
         clearCutView('No hay cortes semanales disponibles');

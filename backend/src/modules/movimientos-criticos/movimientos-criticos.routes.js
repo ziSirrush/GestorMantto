@@ -17,6 +17,7 @@ const movimientosCriticosGuard = humanInformationGuard_gnral({
 });
 
 router.get('/semanas', ...movimientosCriticosGuard, controller.listCuts);
+router.get('/resumen-semanal', ...movimientosCriticosGuard, controller.getWeeklySummary);
 router.get('/snapshot', ...movimientosCriticosGuard, controller.getSnapshot);
 router.get('/', ...movimientosCriticosGuard, controller.getMovements);
 router.post('/corte', ...movimientosCriticosGuard, requireProgrammerRole, controller.runManualCut);

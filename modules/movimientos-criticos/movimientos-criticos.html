@@ -39,6 +39,24 @@
     </div>
   </section>
 
+  <section class="mc-card mc-weekly-card" aria-label="Evolución semanal de equipos">
+    <div class="mc-section-head">
+      <div><h2 id="mc-weekly-title">Evolución semanal</h2><p id="mc-weekly-scope">Selecciona un año para consultar sus cortes cerrados.</p></div>
+      <div class="mc-weekly-legend" aria-label="Series de la gráfica"><span><i class="total"></i>Equipos totales</span><span><i class="critical"></i>Equipos críticos</span></div>
+    </div>
+    <p class="mc-weekly-status" id="mc-weekly-status" role="status" aria-live="polite">Cargando cortes semanales…</p>
+    <div class="mc-weekly-chart-wrap" id="mc-weekly-chart-wrap" hidden>
+      <svg id="mc-weekly-chart" viewBox="0 0 940 300" role="img" aria-label="Gráfica de equipos totales y críticos por semana"></svg>
+    </div>
+    <div class="mc-table-wrap mc-weekly-table-wrap">
+      <table class="mc-table mc-weekly-table">
+        <thead><tr><th>Semana ISO</th><th>Periodo</th><th class="mc-number">Equipos totales</th><th class="mc-number">Equipos críticos</th></tr></thead>
+        <tbody id="mc-weekly-body"><tr><td colspan="4" class="mc-empty">Sin cortes cargados.</td></tr></tbody>
+      </table>
+    </div>
+    <div class="mc-footnote">Cada punto corresponde a un corte cerrado. Los totales son equipos evaluados conforme a la regla corporativa, no tickets. Las semanas sin corte no se estiman. Selecciona una semana de la tabla para consultar sus movimientos. Los filtros Zona, Tipo y Buscar corresponden al detalle del corte.</div>
+  </section>
+
   <section class="mc-grid mc-kpis" aria-label="Indicadores del corte semanal">
     <article class="mc-kpi mc-kpi-blue"><i class="mc-led blue"></i><strong id="mc-kpi-total">—</strong><b>Movimientos</b><small>según filtros</small></article>
     <article class="mc-kpi mc-kpi-red"><i class="mc-led red"></i><strong id="mc-kpi-in">—</strong><b>Entran a crítico</b><small>cruzan a ≥ 3 BLT</small></article>

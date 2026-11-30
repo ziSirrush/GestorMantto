@@ -10,6 +10,10 @@ async function listCuts(req, res, next) {
   return service.listCuts(req, res, next);
 }
 
+async function getWeeklySummary(req, res, next) {
+  return service.getWeeklySummary(req, res, next);
+}
+
 async function getMovements(req, res, next) {
   return service.getMovements(req, res, next);
 }
@@ -31,6 +35,7 @@ async function runManualCut(req, res, next) {
 
 module.exports = {
   listCuts,
+  getWeeklySummary,
   getMovements,
   getSnapshot,
   runManualCut

@@ -45,3 +45,27 @@
 @media(max-width:900px){.mc-head{align-items:flex-start;flex-direction:column}.mc-head-actions{justify-content:flex-start}.mc-filters label,.mc-filters .mc-search-label{width:calc(50% - 5px);flex:1 1 calc(50% - 5px)}.mc-filters select,.mc-filters input,.mc-filters .mc-search-label input{width:100%;min-width:0}.mc-filter-actions{width:100%}.mc-cut-meta{align-items:flex-start;text-align:left}}
 @media(max-width:620px){.mc-kpis{grid-template-columns:1fr 1fr}.mc-filters label,.mc-filters .mc-search-label{width:100%;flex-basis:100%}.mc-filter-actions .mc-btn{flex:1 1 100%}.mc-head h1{font-size:19px}.mc-kpi{min-height:100px}.mc-kpi strong{font-size:28px}}
 @media(max-width:430px){.mc-kpis{grid-template-columns:1fr}}
+
+/* Foto 1, fase 2: evolución histórica semanal. */
+.mc-weekly-card{overflow:hidden;min-width:0}
+.mc-weekly-legend{display:flex;align-items:center;gap:14px;flex-wrap:wrap;color:#475569;font-size:12px;font-weight:700}
+.mc-weekly-legend span{display:inline-flex;align-items:center;gap:6px}
+.mc-weekly-legend i{display:inline-block;width:20px;height:3px;border-radius:2px}
+.mc-weekly-legend i.total{background:#15803d}.mc-weekly-legend i.critical{background:#dc2626}
+.mc-weekly-status{margin:12px 16px;color:#64748b;font-size:12px}
+.mc-weekly-chart-wrap{overflow-x:auto;padding:0 12px 8px}
+.mc-weekly-chart-wrap svg{display:block;width:100%;min-width:560px;height:auto;max-height:340px;font-family:inherit}
+.mc-weekly-chart-wrap[hidden]{display:none}
+.mc-weekly-table-wrap{max-height:360px;border-top:1px solid #e2e8f0}
+.mc-weekly-table{min-width:520px}
+.mc-weekly-table thead{position:sticky;top:0;z-index:1}
+.mc-weekly-table .mc-number{text-align:right;font-variant-numeric:tabular-nums}
+.mc-weekly-table .mc-total-number{color:#15803d;font-weight:750}
+.mc-weekly-table .mc-critical-number{color:#b91c1c;font-weight:750}
+.mc-weekly-table tr[data-selected="true"] td{background:#eff6ff}
+.mc-weekly-table button[aria-current="true"]{font-weight:800;color:#0d2e6e}
+.mc-weekly-table button:disabled{color:#64748b;text-decoration:none;cursor:default}
+.mc-weekly-chart-grid{stroke:#e2e8f0;stroke-width:1}.mc-weekly-chart-axis{stroke:#94a3b8;stroke-width:1}
+.mc-weekly-chart-label{fill:#64748b;font-size:11px}
+.mc-weekly-chart-series{fill:none;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.mc-weekly-chart-point{stroke:white;stroke-width:1}
