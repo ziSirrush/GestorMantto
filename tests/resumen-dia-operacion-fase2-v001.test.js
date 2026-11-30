@@ -70,7 +70,14 @@ test('DGB: sólo elementos solicitados y compatibilidad de ruta y tabla',()=>{
   assert.ok(start>=0&&end>start);
   const view=doc.slice(start,end);
   for(const id of ['rd-atrap','rd-agua','rd-voltaje','rd-criticos-dia','rd-nofunc','rd-sla','rd-promedio-mes','rd-promedio-anio','rd-filter-supervisor','rd-api-status','rd-tbody'])assert.ok(view.includes('id="'+id+'"'),id);
-  assert.equal((view.match(/class="rd-ex-bubble rd-ex-bubble-/g)||[]).length,6);
+  const groups=[...view.matchAll(/<section class="rd-ex-bubble-group"[^>]*>([\s\S]*?)<\/section>/g)];
+  assert.equal(groups.length,2);
+  const expected=[['atrap','agua','voltaje'],['criticos','nofunc','sla']];
+  groups.forEach((group,i)=>{
+    assert.deepEqual([...group[1].matchAll(/data-rd-detail="([^"]+)"/g)].map(m=>m[1]),expected[i]);
+    assert.equal((group[1].match(/data-rd-view-perm=/g)||[]).length,3);
+    assert.equal((group[1].match(/data-rd-action-perm=/g)||[]).length,3);
+  });
   for(const id of ['rd-avg-llegada','rd-avg-cierre','rd-blt','rd-cli','rd-svg-caf-blt','rd-svg-resp','rd-bar-zona','rd-bar-tipo','rd-bar-edo'])assert.ok(!view.includes('id="'+id+'"'),id);
   assert.match(read('backend/src/routes/data/resumen-dia.routes.js'),/groupingCodesAny: \['OPERACION'\]/);
   const js=read(frontend);assert.match(js,/const TICKETS_CONTEXTUAL_UNI_HEADERS = \[/);
@@ -101,8 +108,11 @@ test('DGB: ancho disponible, filtros adaptables y desplazamiento interno de la t
   const css=read('modules/resumen-dia/resumen-dia.css');
   assert.match(css,/\.rd-executive\{[^}]*width:100%;max-width:none;min-width:0;[^}]*grid-template-columns:minmax\(0,1fr\)/);
   assert.doesNotMatch(css,/\.rd-executive\{[^}]*max-width:\s*\d+px/);
-  assert.match(css,/\.rd-ex-chips\{[^}]*flex-wrap:wrap/);
-  assert.match(css,/@media\(max-width:760px\)[^\n]*\.rd-ex-chips\{flex-wrap:nowrap;overflow-x:auto/);
+  assert.match(css,/\.rd-ex-filter\{[^}]*grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  assert.match(css,/\.rd-ex-select\{[^}]*width:100%;min-width:0;max-width:100%/);
+  assert.match(css,/@media\(max-width:760px\)[^\n]*\.rd-ex-filter\{grid-template-columns:1fr/);
+  assert.match(css,/\.rd-ex-bubbles\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  assert.match(css,/@media\(max-width:760px\)[^\n]*\.rd-ex-bubbles\{grid-template-columns:1fr/);
   assert.match(css,/#view-resumen \.rd-ex-ticket-section \.rd-table-wrap\{width:100%;max-width:100%;min-width:0;overflow:auto\}/);
   assert.match(css,/\.rd-tickets-contextual-uni\{min-width:2580px\}/);
   const loader=read('core/module-loader.js');

@@ -11,7 +11,7 @@
     estado:'',
     zona:'',
     supervisor:'',
-    filters:{estados:[],zonas:[],supervisores:[],disponibilidad:{}},
+    filters:{estados:[],zonas:[],supervisores:[],disponibilidad:{},disponibilidad_contextual:{}},
     promedios:null,
     period:{today:null,yesterday:null},
     today:null,
@@ -92,18 +92,18 @@
 
         <section class="rdx-exp-filter-card" aria-label="Filtros del Resumen del Día Experimental">
           <div class="rdx-exp-filter-row">
-            <span class="rdx-exp-filter-label">Estado</span>
-            <div class="rdx-exp-chips" data-rdx-exp-estados></div>
+            <label class="rdx-exp-filter-label" for="rdx-exp-filter-estado">Estado</label>
+            <select id="rdx-exp-filter-estado" class="rdx-exp-select" data-rdx-exp-estados data-rdx-exp-filter-kind="estado" disabled><option value="">Todos</option></select>
           </div>
           <div class="rdx-exp-filter-row">
-            <span class="rdx-exp-filter-label">Zona operativa</span>
-            <div class="rdx-exp-chips" data-rdx-exp-zonas></div>
+            <label class="rdx-exp-filter-label" for="rdx-exp-filter-zona">Zona operativa</label>
+            <select id="rdx-exp-filter-zona" class="rdx-exp-select" data-rdx-exp-zonas data-rdx-exp-filter-kind="zona" disabled><option value="">Todas</option></select>
           </div>
           <div class="rdx-exp-filter-row">
-            <span class="rdx-exp-filter-label">Supervisor</span>
-            <div class="rdx-exp-chips" data-rdx-exp-supervisores></div>
+            <label class="rdx-exp-filter-label" for="rdx-exp-filter-supervisor">Supervisor</label>
+            <select id="rdx-exp-filter-supervisor" class="rdx-exp-select" data-rdx-exp-supervisores data-rdx-exp-filter-kind="supervisor" disabled><option value="">Todos</option></select>
           </div>
-          <p class="rdx-exp-filter-note">Se habilitan las opciones con tickets reportados hoy dentro de tu alcance.</p>
+          <p class="rdx-exp-filter-note">Se habilitan únicamente las opciones con al menos un reporte de falla hoy, compatibles con los otros filtros.</p>
         </section>
 
         <div class="rdx-exp-feedback" data-rdx-exp-feedback hidden></div>
@@ -203,31 +203,31 @@
       refresh.disabled = state_exp.loading;
       refresh.setAttribute('aria-busy', String(state_exp.loading));
     }
+    renderFilters_exp();
   }
 
-  function renderChips_exp(container, items, enabledItems, selected, kind){
+  function renderFilterList_exp(container, items, enabledItems, selected, kind){
     if (!container) return;
     const allLabel = kind === 'zona' ? 'Todas' : 'Todos';
-    const values = [''].concat(Array.isArray(items) ? items : []);
+    const values = Array.isArray(items) ? items.slice() : [];
+    if (selected && !values.includes(selected)) values.push(selected);
     const enabled = new Set(Array.isArray(enabledItems) ? enabledItems : []);
-    // Permitir siempre limpiar la selección, incluso si no hay tickets.
-    container.innerHTML = values.map(function(value){
-      const active = value === selected;
+    container.innerHTML = [''].concat(values).map(function(value){
       const disabled = value !== '' && !enabled.has(value);
-      return '<button type="button" class="rdx-exp-chip'+(active?' active':'')+
-        '" data-rdx-exp-filter-kind="'+kind+'" data-rdx-exp-filter-value="'+escapeHtml_exp(value)+
-        '" aria-pressed="'+active+'"'+(disabled?' disabled aria-disabled="true" title="Sin tickets hoy"':'')+
-        '>'+escapeHtml_exp(value || allLabel)+'</button>';
+      return '<option value="'+escapeHtml_exp(value)+'"'+(disabled?' disabled':'')+
+        (value===selected?' selected':'')+'>'+escapeHtml_exp(value || allLabel)+(disabled?' · Sin reportes':'')+'</option>';
     }).join('');
+    container.value=selected;
+    container.disabled=state_exp.loading;
   }
 
   function renderFilters_exp(){
     const root = root_exp();
     if (!root) return;
-    const available = state_exp.filters.disponibilidad || {};
-    renderChips_exp(root.querySelector('[data-rdx-exp-estados]'), state_exp.filters.estados, available.estados, state_exp.estado, 'estado');
-    renderChips_exp(root.querySelector('[data-rdx-exp-zonas]'), state_exp.filters.zonas, available.zonas, state_exp.zona, 'zona');
-    renderChips_exp(root.querySelector('[data-rdx-exp-supervisores]'), state_exp.filters.supervisores, available.supervisores, state_exp.supervisor, 'supervisor');
+    const available = state_exp.filters.disponibilidad_contextual || {};
+    renderFilterList_exp(root.querySelector('[data-rdx-exp-estados]'), state_exp.filters.estados, available.estados, state_exp.estado, 'estado');
+    renderFilterList_exp(root.querySelector('[data-rdx-exp-zonas]'), state_exp.filters.zonas, available.zonas, state_exp.zona, 'zona');
+    renderFilterList_exp(root.querySelector('[data-rdx-exp-supervisores]'), state_exp.filters.supervisores, available.supervisores, state_exp.supervisor, 'supervisor');
   }
 
   function renderAverage_exp(key, period, total){
@@ -437,15 +437,14 @@
         load_exp(true);
         return;
       }
-      const chip = event.target.closest('[data-rdx-exp-filter-kind]');
-      if (!chip || chip.disabled) return;
-      event.preventDefault();
-      const kind = chip.dataset.rdxExpFilterKind;
-      const value = chip.dataset.rdxExpFilterValue || '';
-      if (kind === 'estado') state_exp.estado = value;
-      if (kind === 'zona') state_exp.zona = value;
-      if (kind === 'supervisor') state_exp.supervisor = value;
-      renderFilters_exp();
+    });
+    root.addEventListener('change', function(event){
+      const select=event.target.closest('select[data-rdx-exp-filter-kind]');
+      const option=select?.options?.[select.selectedIndex];
+      if(!select||state_exp.loading||select.disabled||!option||option.disabled)return;
+      const kind=select.dataset.rdxExpFilterKind;
+      if(!['estado','zona','supervisor'].includes(kind))return;
+      state_exp[kind]=option.value;
       load_exp(true);
     });
   }
@@ -488,7 +487,7 @@
       if (requestId !== state_exp.requestId) return;
       // Evitar presentar un filtro nuevo como efectivo durante un despliegue
       // escalonado si la API aún entrega el contrato anterior.
-      if(!payload.promedios || !payload.filters || !payload.filters.disponibilidad ||
+      if(!payload.promedios || !payload.filters || !payload.filters.disponibilidad_contextual ||
           !Array.isArray(payload.filters.supervisores)){
         throw new Error('Resumen del día: API aún no compatible con los nuevos filtros. Actualiza nuevamente.');
       }
@@ -512,6 +511,7 @@
     } catch (error) {
       if (error && error.name === 'AbortError') return;
       if (requestId !== state_exp.requestId) return;
+      state_exp.filters={estados:[],zonas:[],supervisores:[],disponibilidad:{},disponibilidad_contextual:{}};
       state_exp.today = null;
       state_exp.yesterday = null;
       state_exp.promedios = null;
@@ -528,7 +528,7 @@
     if(state_exp.controller) state_exp.controller.abort();
     state_exp.requestId++;
     Object.assign(state_exp,{initialized:false,loading:false,controller:null,estado:'',zona:'',supervisor:'',
-      filters:{estados:[],zonas:[],supervisores:[],disponibilidad:{}},period:{today:null,yesterday:null},
+      filters:{estados:[],zonas:[],supervisores:[],disponibilidad:{},disponibilidad_contextual:{}},period:{today:null,yesterday:null},
       today:null,yesterday:null,tickets:[],promedios:null,generatedAt:null,
       comparisons:{tickets:0,equipos_parados:0,no_funcionando:0}});
     closeDrill_exp();

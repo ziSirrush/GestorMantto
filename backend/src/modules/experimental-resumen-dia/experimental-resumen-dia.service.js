@@ -210,13 +210,16 @@ function averagePeriods_exp(today, row) {
   return { mes: period(monthStart, row.month_total), anio: period(yearStart, row.year_total) };
 }
 
-function filterOptions_exp(catalogRows, dayRows, previousRows) {
+function filterOptions_exp(catalogRows, dayRows, previousRows, selected = {}) {
   const fields = { estados:'estado', zonas:'zona', supervisores:'supervisor' };
   const catalog = {};
   const disponibilidad = {};
+  const disponibilidadContextual = {};
+  const selectionFields = Object.values(fields);
   for (const [key, field] of Object.entries(fields)) {
     const values = new Map();
     const counts = new Map();
+    const contextual = new Set();
     for (const row of [...catalogRows, ...dayRows, ...previousRows]) {
       const value = String(row[field] || '').trim();
       const normalized = normalizeText_exp(value);
@@ -224,12 +227,22 @@ function filterOptions_exp(catalogRows, dayRows, previousRows) {
     }
     for (const row of dayRows) {
       const normalized = normalizeText_exp(row[field]);
-      if (normalized) counts.set(normalized, (counts.get(normalized) || 0) + 1);
+      if (!normalized) continue;
+      counts.set(normalized, (counts.get(normalized) || 0) + 1);
+      // Disponibilidad facetada: evaluar el día y la cohorte autorizada,
+      // respetando las otras dos selecciones, sin fijar la propia opción.
+      // Los reportes abiertos aún no tienen responsabilidad/causa confirmada.
+      if (selectionFields.every(other => other === field || !selected[other] ||
+          normalizeText_exp(row[other]) === normalizeText_exp(selected[other]))) {
+        contextual.add(normalized);
+      }
     }
     catalog[key] = [...values.values()].sort((a,b) => a.localeCompare(b,'es',{sensitivity:'base'}));
     disponibilidad[key] = catalog[key].filter(value => counts.has(normalizeText_exp(value)));
+    disponibilidadContextual[key] = catalog[key].filter(value => contextual.has(normalizeText_exp(value)));
   }
-  return { ...catalog, disponibilidad };
+  // Contrato aditivo: los clientes anteriores conservan disponibilidad global.
+  return { ...catalog, disponibilidad, disponibilidad_contextual: disponibilidadContextual };
 }
 
 function mapTicket_exp(row) {
@@ -380,7 +393,7 @@ async function getResumenDia_exp(req, now = new Date(), options = {}) {
     period: { today, yesterday, operational_today: dateKeyInTimeZone_exp(now) },
     selected_filters: selection.selected,
     alcance: { zona_ids: informationRecordScope.zoneIds_gnral(req), zonas },
-    filters: filterOptions_exp(catalogResult[0] || [], allToday, allYesterday),
+    filters: filterOptions_exp(catalogResult[0] || [], allToday, allYesterday, selection.selected),
     today: todaySummary,
     yesterday: yesterdaySummary,
     tickets: todayRows.map(mapTicket_exp),

@@ -441,10 +441,10 @@
 <div class="rd-status loading" id="rd-api-status" role="status">Cargando Aiven...</div>
 </div></header>
 <section class="rd-ex-card rd-ex-filter" id="rd-filter-card" aria-label="Filtros del Resumen del día" hidden>
-<div class="rd-ex-filter-row"><span>Estado</span><div id="rd-filter-estado" class="rd-ex-chips"></div></div>
-<div class="rd-ex-filter-row"><span>Zona Operativa</span><div id="rd-filter-zona" class="rd-ex-chips"></div></div>
-<div class="rd-ex-filter-row"><span>Supervisor</span><div id="rd-filter-supervisor" class="rd-ex-chips"></div></div>
-<small>Se habilitan las opciones con tickets en el día seleccionado.</small>
+<div class="rd-ex-filter-row"><label for="rd-filter-estado">Estado</label><select id="rd-filter-estado" class="rd-ex-select" disabled><option value="">Todos</option></select></div>
+<div class="rd-ex-filter-row"><label for="rd-filter-zona">Zona Operativa</label><select id="rd-filter-zona" class="rd-ex-select" disabled><option value="">Todas</option></select></div>
+<div class="rd-ex-filter-row"><label for="rd-filter-supervisor">Supervisor</label><select id="rd-filter-supervisor" class="rd-ex-select" disabled><option value="">Todos</option></select></div>
+<small>Se habilitan únicamente las opciones con al menos un reporte de falla en el día, compatibles con los otros filtros.</small>
 </section>
 <div class="rd-ex-main">
 <article class="rd-ex-card" data-rd-view-perm="KPI_TICKETS.VER" hidden><h2>Tickets del día</h2><button type="button" class="rd-ex-total" data-rd-detail="todos" data-rd-title="Tickets del día" data-rd-view-perm="KPI_TICKETS.VER" data-rd-action-perm="KPI_TICKETS.ABRIR_DETALLE" disabled><strong id="rd-total">—</strong><span>reportados en el periodo</span></button>
@@ -456,12 +456,14 @@
 <button type="button" id="rd-bar-encurso" class="rd-ex-bar progress" style="width:0%" aria-label="En curso" data-rd-detail="encurso" data-rd-title="En curso" data-rd-view-perm="GRAFICAS_ESTADO_TICKETS.VER|KPI_EN_CURSO.VER" data-rd-action-perm="GRAFICAS_ESTADO_TICKETS.ABRIR_DETALLE|KPI_EN_CURSO.ABRIR_DETALLE" disabled hidden></button>
 <button type="button" id="rd-bar-cerrados" class="rd-ex-bar closed" style="width:0%" aria-label="Cerrados" data-rd-detail="cerrados" data-rd-title="Cerrados" data-rd-view-perm="GRAFICAS_ESTADO_TICKETS.VER|KPI_CERRADOS.VER" data-rd-action-perm="GRAFICAS_ESTADO_TICKETS.ABRIR_DETALLE|KPI_CERRADOS.ABRIR_DETALLE" disabled hidden></button></div></article>
 </div>
-<div class="rd-ex-bubbles" aria-label="Alertas del día"><button type="button" class="rd-ex-bubble rd-ex-bubble-atrap" data-rd-detail="atrap" data-rd-title="Atrapados" data-rd-view-perm="KPI_ATRAPADOS.VER" data-rd-action-perm="KPI_ATRAPADOS.ABRIR_DETALLE" disabled hidden><span class="ico" data-estado-visual="ATRAPADO">🚨</span><strong id="rd-atrap">—</strong><span>Atrapados</span></button>
+<div class="rd-ex-bubbles" aria-label="Alertas del día">
+<section class="rd-ex-bubble-group" aria-label="Atrapados, filtración y voltaje" data-rd-bubble-group hidden><button type="button" class="rd-ex-bubble rd-ex-bubble-atrap" data-rd-detail="atrap" data-rd-title="Atrapados" data-rd-view-perm="KPI_ATRAPADOS.VER" data-rd-action-perm="KPI_ATRAPADOS.ABRIR_DETALLE" disabled hidden><span class="ico" data-estado-visual="ATRAPADO">🚨</span><strong id="rd-atrap">—</strong><span>Atrapados</span></button>
 <button type="button" class="rd-ex-bubble rd-ex-bubble-agua" data-rd-detail="agua" data-rd-title="Filtración" data-rd-view-perm="KPI_FILTRACIONES.VER" data-rd-action-perm="KPI_FILTRACIONES.ABRIR_DETALLE" disabled hidden><span class="ico" data-estado-visual="FILTRACION">💧</span><strong id="rd-agua">—</strong><span>Filtración</span></button>
 <button type="button" class="rd-ex-bubble rd-ex-bubble-voltaje" data-rd-detail="voltaje" data-rd-title="Voltaje" data-rd-view-perm="KPI_VOLTAJE.VER" data-rd-action-perm="KPI_VOLTAJE.ABRIR_DETALLE" disabled hidden><span class="ico" data-estado-visual="VOLTAJE">⚡</span><strong id="rd-voltaje">—</strong><span>Voltaje</span></button>
-<button type="button" class="rd-ex-bubble rd-ex-bubble-criticos" data-rd-detail="criticos" data-rd-title="En críticos" data-rd-view-perm="KPI_EN_CRITICOS.VER" data-rd-action-perm="KPI_EN_CRITICOS.ABRIR_DETALLE" disabled hidden><span class="ico" data-estado-visual="CRITICO">💥</span><strong id="rd-criticos-dia">—</strong><span>En críticos</span></button>
+</section>
+<section class="rd-ex-bubble-group" aria-label="En críticos, no funcionando y fuera de SLA" data-rd-bubble-group hidden><button type="button" class="rd-ex-bubble rd-ex-bubble-criticos" data-rd-detail="criticos" data-rd-title="En críticos" data-rd-view-perm="KPI_EN_CRITICOS.VER" data-rd-action-perm="KPI_EN_CRITICOS.ABRIR_DETALLE" disabled hidden><span class="ico" data-estado-visual="CRITICO">💥</span><strong id="rd-criticos-dia">—</strong><span>En críticos</span></button>
 <button type="button" class="rd-ex-bubble rd-ex-bubble-nofunc" data-rd-detail="nofunc" data-rd-title="No funcionando" data-rd-view-perm="KPI_NO_FUNCIONANDO.VER" data-rd-action-perm="KPI_NO_FUNCIONANDO.ABRIR_DETALLE" disabled hidden><span class="ico" data-estado-visual="NO_FUNCIONANDO">🚧</span><strong id="rd-nofunc">—</strong><span>No funcionando</span></button>
-<button type="button" class="rd-ex-bubble rd-ex-bubble-sla" data-rd-detail="sla" data-rd-title="Fuera de SLA" data-rd-view-perm="KPI_FUERA_DE_SLA.VER" data-rd-action-perm="KPI_FUERA_DE_SLA.ABRIR_DETALLE" disabled hidden><span class="ico" data-estado-visual="FUERA_SLA">⌛</span><strong id="rd-sla">—</strong><span>Fuera de SLA</span></button></div>
+<button type="button" class="rd-ex-bubble rd-ex-bubble-sla" data-rd-detail="sla" data-rd-title="Fuera de SLA" data-rd-view-perm="KPI_FUERA_DE_SLA.VER" data-rd-action-perm="KPI_FUERA_DE_SLA.ABRIR_DETALLE" disabled hidden><span class="ico" data-estado-visual="FUERA_SLA">⌛</span><strong id="rd-sla">—</strong><span>Fuera de SLA</span></button></section></div>
 <div class="rd-card rd-section rd-ex-ticket-section" data-rd-view-perm="TICKET_PERIODO_TICKETS_DEL_PERIODO.VER" hidden>
 <div class="rd-section-head"><h2>Tickets del periodo <small id="rd-count"></small></h2><div class="rd-filters"><input id="rd-search" placeholder="Buscar ticket, proyecto, zona..." type="search" hidden/><select id="rd-filter-et" aria-label="Estatus del ticket" hidden><option value="">Todos</option><option>Cerrado</option><option>En curso</option><option>Abierto</option></select></div></div>
 <div aria-label="Leyenda de emojis de tickets" class="rd-ticket-emoji-note" id="rd-ticket-emoji-note" role="note"><strong>Leyenda:</strong><span>🚨 Atrapado</span><span>💧 Filtración</span><span>⚡ Voltaje</span><span>🚧 No funcionando</span><span>⌛ Fuera de SLA</span><span>💥 Equipo crítico</span></div>
@@ -771,7 +773,7 @@
 <script src="./core/http.js?v=20260828-fase4-http-v001"></script>
 <script src="./core/data-sync.js?v=20261127-retiro-exp-f4-v001"></script>
 <script src="./core/human-time.js?v=20260914-horarios-f2-v001"></script>
-<script src="./core/module-loader.js?v=20261127-retiro-exp-f4-v001"></script>
+<script src="./core/module-loader.js?v=20261130-resumen-listas-burbujas-v001"></script>
 <script src="./core/router.js?v=20261127-retiro-exp-f4-v001"></script>
 <script src="./core/estados-visuales.js?v=20260723-v031-2a"></script>
 <script src="./core/pdf/pdf-engine.js?v=20260914-horarios-f2-v001"></script>

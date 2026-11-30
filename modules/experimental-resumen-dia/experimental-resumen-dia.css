@@ -12,14 +12,12 @@
 .rdx-exp-refresh{height:36px;padding:0 14px;border:1px solid #cbd5e1;border-radius:9px;background:#fff;color:#0d2e6e;font:inherit;font-size:12px;font-weight:750;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
 .rdx-exp-refresh:hover{background:#eff6ff;border-color:#93c5fd}
 .rdx-exp-refresh:disabled{opacity:.55;cursor:wait}
-.rdx-exp-filter-card{padding:8px 16px}
-.rdx-exp-filter-row{display:grid;grid-template-columns:130px minmax(0,1fr);align-items:center;gap:12px;padding:10px 0}
-.rdx-exp-filter-row+.rdx-exp-filter-row{border-top:1px solid #eef2f7}
-.rdx-exp-filter-label{color:#334155;font-size:12px;font-weight:800;white-space:nowrap}
-.rdx-exp-chips{display:flex;align-items:center;gap:7px;overflow-x:auto;padding:2px 0 5px;scrollbar-width:thin}
-.rdx-exp-chip{height:31px;padding:0 14px;border:1px solid #dbe4f0;border-radius:999px;background:#fff;color:#475569;font:inherit;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
-.rdx-exp-chip:hover{background:#f8fafc;border-color:#93c5fd}
-.rdx-exp-chip.active{background:#1b4fd8;border-color:#1b4fd8;color:#fff}
+.rdx-exp-filter-card{padding:12px 16px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 14px}
+.rdx-exp-filter-row{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:6px;min-width:0}
+.rdx-exp-filter-label{color:#334155;font-size:12px;font-weight:800}
+.rdx-exp-select{width:100%;min-width:0;max-width:100%;min-height:38px;padding:6px 10px;border:1px solid #cbd5e1;border-radius:9px;background:#fff;color:#0d2e6e;font:inherit;font-size:13px;font-weight:700}
+.rdx-exp-select:disabled{opacity:.55;cursor:not-allowed}
+.rdx-exp-select option:disabled{color:#94a3b8}
 .rdx-exp-feedback{padding:12px 15px;border-radius:12px;font-size:12px;font-weight:650}
 .rdx-exp-feedback[data-type="loading"]{background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af}
 .rdx-exp-feedback[data-type="error"]{background:#fef2f2;border:1px solid #fecaca;color:#991b1b}
@@ -64,7 +62,7 @@
   .rdx-exp-page{gap:13px}
   .rdx-exp-head{padding:18px;flex-direction:column}
   .rdx-exp-head-actions{width:100%;justify-content:space-between}
-  .rdx-exp-filter-card{padding:6px 13px}
+  .rdx-exp-filter-card{padding:12px 13px;grid-template-columns:1fr}
   .rdx-exp-filter-row{grid-template-columns:1fr;gap:7px;padding:10px 0}
   .rdx-exp-grid{grid-template-columns:1fr;gap:12px}
   .rdx-exp-card{min-height:205px;padding:18px}
@@ -76,9 +74,7 @@
 }
 
 /* Resumen Experimental, revisión MTTO 2026-11-27, fase 1. */
-.rdx-exp-chip:disabled{opacity:.42;cursor:not-allowed;background:#f1f5f9;border-color:#dbe4f0;color:#64748b}
-.rdx-exp-chip.active:disabled{outline:2px solid #93c5fd}
-.rdx-exp-filter-note{margin:4px 0 8px;color:#64748b;font-size:11px}
+.rdx-exp-filter-note{grid-column:1/-1;margin:0;color:#64748b;font-size:11px}
 .rdx-exp-averages{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:16px}
 .rdx-exp-averages>div{border:1px solid #dbe4f0;border-radius:10px;padding:10px;min-width:0}
 .rdx-exp-averages small,.rdx-exp-averages span{display:block;color:#64748b;font-size:11px}

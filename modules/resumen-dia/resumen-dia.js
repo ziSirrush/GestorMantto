@@ -221,7 +221,7 @@
     const data = payload.data || {};
     const isLocal=payload.offline===true&&payload.source==='indexeddb';
     if(!isLocal && (payload.mode!=='RESUMEN_DIA_EJECUTIVO_V001' || !payload.period?.today ||
-       !payload.filters?.disponibilidad || !payload.promedios || !Array.isArray(data.criticos_codigos)))
+       !payload.filters?.disponibilidad_contextual || !payload.promedios || !Array.isArray(data.criticos_codigos)))
       throw new Error('La API aún no devuelve el Resumen ejecutivo. Actualiza nuevamente.');
     if(!Array.isArray(data.tickets)||(isLocal&&!Array.isArray(data.portafolio)))
       throw new Error('Respuesta incompleta.');
@@ -349,6 +349,9 @@
       el.disabled=!canRdAny(el.dataset.rdActionPerm)||!dataReady||loadingRd||
         (offlineMode&&el.dataset.rdDetail==='criticos');
     });
+    view.querySelectorAll('[data-rd-bubble-group]').forEach(group=>{
+      group.hidden=!Array.from(group.querySelectorAll('[data-rd-view-perm]')).some(el=>!el.hidden);
+    });
     const filters=byId('rd-filter-card');if(filters)filters.hidden=!canFilterRd();
     const search=byId('rd-search'),status=byId('rd-filter-et');
     if(search)search.hidden=!canRd(RD_PERIOD+'.BUSCAR');
@@ -364,8 +367,8 @@
     const d=new Date(key+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+delta);return d.toISOString().slice(0,10);
   }
   function filterKeyRd(v){return nrm(v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();}
-  function ticketMatchesRd(t){
-    return [['estado','edo'],['zona','zon'],['supervisor','sup']].every(([key,field])=>!filtersRd[key]||filterKeyRd(t[field])===filterKeyRd(filtersRd[key]));
+  function ticketMatchesRd(t, except=''){
+    return [['estado','edo'],['zona','zon'],['supervisor','sup']].every(([key,field])=>key===except||!filtersRd[key]||filterKeyRd(t[field])===filterKeyRd(filtersRd[key]));
   }
   function prepareOfflineRd(){
     const byCode=new Map(portafolioItems.filter(p=>p.cod&&String(p.estadoRegistro)==='1').map(p=>[p.cod,p]));
@@ -378,15 +381,19 @@
     currentDayIdx=Math.max(0,dates.indexOf(selectedDay));
   }
   function offlineCatalogRd(dayRows){
-    const result={disponibilidad:{}};
-    const fields=[['estados','estado','edo'],['zonas','zon','zon'],['supervisores','supervisor','sup']];
-    for(const [key,pfField,ticketField] of fields){
-      const values=new Map(),enabled=new Set();
+    const result={disponibilidad:{},disponibilidad_contextual:{}};
+    const fields=[['estados','estado','edo','estado'],['zonas','zon','zon','zona'],['supervisores','supervisor','sup','supervisor']];
+    for(const [key,pfField,ticketField,filter] of fields){
+      const values=new Map(),enabled=new Set(),contextual=new Set();
       const add=v=>{if(filterKeyRd(v)&&!values.has(filterKeyRd(v)))values.set(filterKeyRd(v),nrm(v));};
       portafolioItems.filter(p=>String(p.estadoRegistro)==='1').forEach(p=>add(p[pfField]));
-      dayRows.forEach(t=>{add(t[ticketField]);if(filterKeyRd(t[ticketField]))enabled.add(filterKeyRd(t[ticketField]));});
+      dayRows.forEach(t=>{
+        const value=filterKeyRd(t[ticketField]);add(t[ticketField]);
+        if(value){enabled.add(value);if(ticketMatchesRd(t,filter))contextual.add(value);}
+      });
       result[key]=[...values.values()].sort((a,b)=>a.localeCompare(b,'es',{sensitivity:'base'}));
       result.disponibilidad[key]=result[key].filter(v=>enabled.has(filterKeyRd(v)));
+      result.disponibilidad_contextual[key]=result[key].filter(v=>contextual.has(filterKeyRd(v)));
     }
     return result;
   }
@@ -399,28 +406,29 @@
     return {mes:period(day.slice(0,7)+'-01'),anio:period(day.slice(0,4)+'-01-01')};
   }
   function renderFiltersRd(){
-    const data=filterCatalog||{disponibilidad:{}};
+    const data=filterCatalog||{disponibilidad_contextual:{}};
     for(const [key,field] of [['estado','estados'],['zona','zonas'],['supervisor','supervisores']]){
-      const host=byId('rd-filter-'+key);if(!host)continue;
+      const select=byId('rd-filter-'+key);if(!select)continue;
       const values=[...(Array.isArray(data[field])?data[field]:[])];
       if(filtersRd[key]&&!values.includes(filtersRd[key]))values.push(filtersRd[key]);
-      const enabled=new Set(data.disponibilidad?.[field]||[]);
-      host.replaceChildren();
+      const enabled=new Set(data.disponibilidad_contextual?.[field]||[]);
+      select.replaceChildren();
       for(const value of ['',...values]){
-        const button=document.createElement('button');
-        button.type='button';button.className='rd-ex-chip'+(value===filtersRd[key]?' active':'');
-        button.textContent=value||(key==='zona'?'Todas':'Todos');
-        button.setAttribute('aria-pressed',String(value===filtersRd[key]));
-        button.disabled=!canFilterRd()||(value!==''&&!enabled.has(value));
-        if(value&&!enabled.has(value))button.title='Sin tickets en el día seleccionado';
-        button.addEventListener('click',()=>{
-          if(button.disabled)return;
-          filtersRd[key]=value;page=0;hideDetail();
-          if(offlineMode&&dataReady)render();else load();
-        });
-        host.appendChild(button);
+        const option=document.createElement('option');
+        option.value=value;
+        option.disabled=value!==''&&!enabled.has(value);
+        option.textContent=(value||(key==='zona'?'Todas':'Todos'))+(option.disabled?' · Sin reportes':'');
+        select.appendChild(option);
       }
+      select.value=filtersRd[key];
+      select.disabled=!dataReady||loadingRd||!canFilterRd();
     }
+  }
+  function changeFilterRd(key,select){
+    const option=select.options?.[select.selectedIndex];
+    if(!dataReady||loadingRd||!canFilterRd()||select.disabled||!option||option.disabled){renderFiltersRd();return;}
+    filtersRd[key]=option.value;page=0;hideDetail();
+    if(offlineMode&&dataReady)render();else load();
   }
   function renderAverageRd(key,period,total){
     const valid=period?.promedio!=null&&Number.isFinite(Number(period.promedio));
@@ -826,6 +834,7 @@
       selectedDay=ev.target.value;load();
     });
     byId('rd-refresh')?.addEventListener('click',load);
+    for(const key of ['estado','zona','supervisor'])byId('rd-filter-'+key)?.addEventListener('change',ev=>changeFilterRd(key,ev.target));
     byId('rd-recent-check')?.addEventListener('change',ev=>{
       if(!canUseRecentRd()||!dataReady||loadingRd){renderRecentControlRd();return;}
       recentActiveRd=ev.target.checked===true;

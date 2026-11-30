@@ -64,6 +64,9 @@ test('backend: rango corto, agregados sin hoy, filtros y alcance en todas las co
   assert.deepEqual(result.filters.supervisores,['SUP A','SUP B','SUP C']);
   assert.deepEqual(result.filters.disponibilidad.supervisores,['SUP A','SUP B']);
   assert.deepEqual(result.filters.disponibilidad.zonas,['Z1','Z2']);
+  assert.deepEqual(result.filters.disponibilidad_contextual.supervisores,['SUP A']);
+  assert.deepEqual(result.filters.disponibilidad_contextual.zonas,['Z1']);
+  assert.deepEqual(result.filters.disponibilidad_contextual.estados,['CDMX']);
   assert.deepEqual(result.promedios.mes,{desde:'2026-11-01',hasta:'2026-11-26',dias:26,tickets:52,promedio:2});
   assert.equal(result.promedios.anio.dias,330);
   assert.equal(result.promedios.anio.promedio,1);
@@ -77,19 +80,23 @@ test('backend: primer día del año sin promedio y estados desconocidos no son E
   assert.equal(summary.estado_tickets.porcentajes.en_curso,0);
   assert.equal(summary.estado_tickets.porcentajes.abiertos,50);
 });
-test('frontend: catálogo completo, chips sin tickets deshabilitados, 18 columnas y drills coherentes',()=>{
+test('frontend: catálogo completo, listas sin reportes deshabilitadas, 18 columnas y drills coherentes',()=>{
   const window={};
   const document={addEventListener(){}};
   const source=read(frontend);
   const marker='  window.ManttoResumenDiaExperimental_exp = {';
   assert.ok(source.includes(marker));
-  vm.runInNewContext(source.replace(marker,'  window.testPhase1={state_exp,renderChips_exp,drillRows_exp,drillTable_exp,TICKETS_CONTEXTUAL_UNI_HEADERS};\n'+marker),{window,document,Set,Map});
+  vm.runInNewContext(source.replace(marker,'  window.testPhase1={state_exp,renderFilterList_exp,drillRows_exp,drillTable_exp,TICKETS_CONTEXTUAL_UNI_HEADERS};\n'+marker),{window,document,Set,Map});
   const f=window.testPhase1;
   const host={innerHTML:''};
-  f.renderChips_exp(host,['SUP A','SUP B'],['SUP A'],'','supervisor');
-  assert.match(host.innerHTML,/data-rdx-exp-filter-value="SUP B" aria-pressed="false" disabled/);
-  assert.doesNotMatch(host.innerHTML,/data-rdx-exp-filter-value="SUP A" aria-pressed="false" disabled/);
-  assert.match(host.innerHTML,/data-rdx-exp-filter-value="" aria-pressed="true">Todos/);
+  f.renderFilterList_exp(host,['SUP A','SUP B'],['SUP A'],'','supervisor');
+  assert.match(host.innerHTML,/<option value="SUP B" disabled>SUP B · Sin reportes<\/option>/);
+  assert.match(host.innerHTML,/<option value="SUP A">SUP A<\/option>/);
+  assert.match(host.innerHTML,/<option value="" selected>Todos<\/option>/);
+  assert.equal(host.value,'');
+  f.renderFilterList_exp(host,['SUP A','SUP B'],['SUP A'],'SUP B','supervisor');
+  assert.match(host.innerHTML,/<option value="SUP B" disabled selected>/);
+  assert.equal(host.value,'SUP B');
   f.state_exp.tickets=[{...base,estado_ticket_normalizado:'en_curso',responsabilidad_normalizada:'blt',fecha_reporte:'2026-11-27'},
     {...base,ticket:'T6',estado_ticket_normalizado:'otro',codigo_equipo:''}];
   assert.equal(f.drillRows_exp('En curso').length,1);

@@ -197,7 +197,7 @@
   const SEGUIMIENTO_ESPECIAL_GLOBAL_JS = './modules/seguimiento-especial/seguimiento-especial-global.js?v=20260929-fix-seguimiento-ticket-detalle-permisos-v001-limpieza-v002';
 
   const ROUTES = Object.freeze({
-    resumen:{css:['./modules/resumen-dia/resumen-dia.css?v=20261127-resumen-dgb-entregas-f3-v001'],js:['./modules/resumen-dia/resumen-dia.js?v=20261127-resumen-dgb-entregas-f3-v001']},
+    resumen:{css:['./modules/resumen-dia/resumen-dia.css?v=20261130-resumen-listas-burbujas-v001'],js:['./modules/resumen-dia/resumen-dia.js?v=20261130-resumen-listas-burbujas-v001']},
     criticos:{css:['./modules/equipos-criticos/equipos-criticos.css?v=20260717-fix5'],js:['./modules/equipos-criticos/equipos-criticos.js?v=20261127-criticos-sin-indicadores-v001']},
     'movimientos-criticos':{css:['./modules/movimientos-criticos/movimientos-criticos.css?v=20261003-fase3-v001'],js:['./modules/movimientos-criticos/movimientos-criticos.js?v=20261003-fase3-v001']},
     portafolio:{css:['./modules/portafolio/portafolio.css?v=20260817-lote-cobranza-uni-v001'],js:['./modules/portafolio/portafolio.js?v=20260817-lote-cobranza-uni-v001']},
@@ -271,7 +271,7 @@
     'soporte-solicitudes':{css:['./modules/soporte-solicitudes/soporte-solicitudes.css?v=20260803-cffaa03-v001'],js:['./modules/soporte-solicitudes/soporte-solicitudes.js?v=20261109-detail-navigation-v003']},
 
     'experimental-atencion-prioritaria':{css:[EXPERIMENTAL_SHELL_CSS,'./modules/experimental-atencion-prioritaria/experimental-atencion-prioritaria.css?v=20260805-fase2-v001'],js:['./modules/experimental-atencion-prioritaria/experimental-atencion-prioritaria.js?v=20261127-atencion-operacion-v001',EXPERIMENTAL_SHELL_JS]},
-    'experimental-resumen-dia':{css:[EXPERIMENTAL_SHELL_CSS,'./modules/experimental-resumen-dia/experimental-resumen-dia.css?v=20261127-resumen-exp-f1-v001'],js:['./modules/experimental-resumen-dia/experimental-resumen-dia.js?v=20261127-resumen-exp-f1-v001',EXPERIMENTAL_SHELL_JS]},
+    'experimental-resumen-dia':{css:[EXPERIMENTAL_SHELL_CSS,'./modules/experimental-resumen-dia/experimental-resumen-dia.css?v=20261130-resumen-listas-burbujas-v001'],js:['./modules/experimental-resumen-dia/experimental-resumen-dia.js?v=20261130-resumen-listas-burbujas-v001',EXPERIMENTAL_SHELL_JS]},
     'experimental-entregas-recientes':{css:[EXPERIMENTAL_SHELL_CSS,'./modules/experimental-entregas-recientes/experimental-entregas-recientes.css?v=20260806-fix-er-v001'],js:['./modules/experimental-entregas-recientes/experimental-entregas-recientes.js?v=20260806-fix-er-v001',EXPERIMENTAL_SHELL_JS]},
     'portal-blt-jf-movimientos-portafolio':{css:['./modules/portal-blt-jf/portal-blt-jf.css?v=20261117-portal-blt-jf-v002'],js:['./modules/portal-blt-jf/portal-blt-jf.js?v=20261117-portal-blt-jf-v002']},
     'portal-blt-jf-portafolio-total':{css:['./modules/portal-blt-jf/portal-blt-jf.css?v=20261117-portal-blt-jf-v002'],js:['./modules/portal-blt-jf/portal-blt-jf.js?v=20261117-portal-blt-jf-v002']},
