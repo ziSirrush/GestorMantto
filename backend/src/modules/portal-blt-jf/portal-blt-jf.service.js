@@ -9,13 +9,20 @@ const PASS_USE = 'portal_blt_embed';
 const PASS_SECONDS = 120;
 const PORTAL_EMBED_BASE = 'https://bltmexico.duckdns.org/embed/';
 
+const jf = (sufijo) => 'PORTAL_BLT_JF_' + sufijo + '_ACCESO_VISUAL_MODULO.ACCESO_VISUAL';
+const op = (sufijo) => 'OPERACION_PORTAL_' + sufijo + '_ACCESO_VISUAL_MODULO.ACCESO_VISUAL';
+
+// Vista del Portal BLT -> permisos que la abren (basta uno).
 const VIEWS = Object.freeze({
-  'movimientos': 'PORTAL_BLT_JF_MOVIMIENTOS_PORTAFOLIO_ACCESO_VISUAL_MODULO.ACCESO_VISUAL',
-  'portafolio': 'PORTAL_BLT_JF_PORTAFOLIO_TOTAL_ACCESO_VISUAL_MODULO.ACCESO_VISUAL',
-  'equipos-criticos': 'PORTAL_BLT_JF_EQUIPOS_CRITICOS_ACCESO_VISUAL_MODULO.ACCESO_VISUAL',
-  'equipos-parados': 'PORTAL_BLT_JF_EQUIPOS_PARADOS_ACCESO_VISUAL_MODULO.ACCESO_VISUAL',
-  'infografias': 'PORTAL_BLT_JF_INFOGRAFIAS_ACCESO_VISUAL_MODULO.ACCESO_VISUAL',
-  'uso-app': 'PORTAL_BLT_JF_USO_APP_ACCESO_VISUAL_MODULO.ACCESO_VISUAL'
+  'movimientos': [jf('MOVIMIENTOS_PORTAFOLIO')],
+  'portafolio': [jf('PORTAFOLIO_TOTAL')],
+  'equipos-criticos': [jf('EQUIPOS_CRITICOS'), op('EQUIPOS_CRITICOS')],
+  'equipos-parados': [jf('EQUIPOS_PARADOS'), op('EQUIPOS_DETENIDOS')],
+  'infografias': [jf('INFOGRAFIAS'), op('INFOGRAFIAS')],
+  'uso-app': [jf('USO_APP')],
+  'resumen': [op('RESUMEN_DEL_DIA')],
+  'alertas': [op('ALERTAS_PRIORITARIAS')],
+  'tickets-abiertos': [op('TICKETS_ABIERTOS')]
 });
 
 function invalid(message, status = 400, code = 'PORTAL_BLT_PASS_INVALID') {
@@ -25,14 +32,14 @@ function invalid(message, status = 400, code = 'PORTAL_BLT_PASS_INVALID') {
   return error;
 }
 
-function permissionFor(view) {
-  const code = VIEWS[String(view || '')];
-  if (!code) throw invalid('Vista del Portal BLT no reconocida.', 400, 'PORTAL_BLT_VIEW_UNKNOWN');
-  return code;
+function permissionsFor(view) {
+  const codes = VIEWS[String(view || '')];
+  if (!codes) throw invalid('Vista del Portal BLT no reconocida.', 400, 'PORTAL_BLT_VIEW_UNKNOWN');
+  return codes;
 }
 
 function issuePass(user, view) {
-  permissionFor(view);
+  permissionsFor(view);
   const id = Number(user && user.id_SB);
   if (!Number.isSafeInteger(id) || id <= 0) throw invalid('Sesión sin usuario válido.', 401, 'PORTAL_BLT_SESSION_REQUIRED');
   const pase = jwt.sign({
@@ -66,4 +73,4 @@ function verifyPass(pase) {
   return { vista: decoded.vista, usuario: decoded.usuario };
 }
 
-module.exports = { VIEWS, PASS_SECONDS, permissionFor, issuePass, verifyPass };
+module.exports = { VIEWS, PASS_SECONDS, permissionsFor, issuePass, verifyPass };

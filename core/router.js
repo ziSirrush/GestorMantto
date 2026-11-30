@@ -1082,7 +1082,7 @@
     if(!view || !window.ManttoPortalBltJf || typeof window.ManttoPortalBltJf.init !== 'function') return false;
     activateViewById('view-' + route);
     setActiveSide(route);
-    updateContext(route, 'Portal BLT');
+    updateContext(route, OPERACION_PORTAL_ROUTES.has(route) ? 'Operación · Portal BLT' : 'Portal BLT');
     window.ManttoPortalBltJf.init(route);
     return true;
   }
@@ -1148,11 +1148,11 @@
         updateContext(route, 'Operación · Acceso restringido');
         return;
       }
+      if(showPortalBltJf(route)) return;
       view.innerHTML='<div class="placeholder"><div class="card placeholder-card construction-card">' +
-        '<div class="construction-icon">🚧</div><h1>' + safeText(label(route)) + '</h1>' +
-        '<h2>En construcción / En desarrollo</h2><p>El acceso está registrado. La integración de este módulo está pendiente.</p></div></div>';
+        '<h1>' + safeText(label(route)) + '</h1><p>Módulo no disponible. Recarga la pantalla.</p></div></div>';
       setActiveSide(route);
-      updateContext(route, 'Operación · Módulo en construcción');
+      updateContext(route, 'Operación · Portal BLT');
       return;
     }
     // Las rutas JF no muestran contenido ni placeholders a usuarios sin permiso.

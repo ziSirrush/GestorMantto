@@ -38,7 +38,19 @@ test('cada vista JF usa su propio permiso', () => {
   const vistas = { movimientos: 'MOVIMIENTOS_PORTAFOLIO', portafolio: 'PORTAFOLIO_TOTAL', 'equipos-criticos': 'EQUIPOS_CRITICOS',
     'equipos-parados': 'EQUIPOS_PARADOS', infografias: 'INFOGRAFIAS', 'uso-app': 'USO_APP' };
   for (const [vista, sufijo] of Object.entries(vistas)) {
-    assert.equal(service.permissionFor(vista), 'PORTAL_BLT_JF_' + sufijo + '_ACCESO_VISUAL_MODULO.ACCESO_VISUAL');
+    assert.equal(service.permissionsFor(vista)[0], 'PORTAL_BLT_JF_' + sufijo + '_ACCESO_VISUAL_MODULO.ACCESO_VISUAL');
     assert.equal(service.verifyPass(service.issuePass(user, vista).pase).vista, vista);
+  }
+});
+
+test('las vistas de Operación usan su permiso OPERACION_PORTAL', () => {
+  const vistas = { resumen: ['RESUMEN_DEL_DIA'], alertas: ['ALERTAS_PRIORITARIAS'], 'tickets-abiertos': ['TICKETS_ABIERTOS'],
+    'equipos-parados': ['EQUIPOS_DETENIDOS'], 'equipos-criticos': ['EQUIPOS_CRITICOS'], infografias: ['INFOGRAFIAS'] };
+  for (const [vista, [sufijo]] of Object.entries(vistas)) {
+    assert.ok(service.permissionsFor(vista).includes('OPERACION_PORTAL_' + sufijo + '_ACCESO_VISUAL_MODULO.ACCESO_VISUAL'));
+    assert.equal(service.verifyPass(service.issuePass(user, vista).pase).vista, vista);
+  }
+  for (const vista of ['movimientos', 'portafolio', 'uso-app']) {
+    assert.ok(service.permissionsFor(vista).every((p) => p.startsWith('PORTAL_BLT_JF_')));
   }
 });

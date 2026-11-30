@@ -6,7 +6,13 @@
     'portal-blt-jf-equipos-parados':{vista:'equipos-parados',title:'Equipos Parados (JF)'},
     'portal-blt-jf-infografias':{vista:'infografias',title:'Infografías (JF)'},
     'portal-blt-jf-uso-app':{vista:'uso-app',title:'Uso de la APP (JF)'},
-    'portal-blt-jf-encuestas-satisfaccion':{title:'Encuestas de satisfacción (JF)',pending:true}
+    'portal-blt-jf-encuestas-satisfaccion':{title:'Encuestas de satisfacción (JF)',pending:true},
+    'operacion-portal-resumen-dia':{vista:'resumen',title:'Resumen del día (Portal)'},
+    'operacion-portal-alertas-prioritarias':{vista:'alertas',title:'Alertas prioritarias (Portal)'},
+    'operacion-portal-equipos-detenidos':{vista:'equipos-parados',title:'Equipos detenidos (Portal)'},
+    'operacion-portal-equipos-criticos':{vista:'equipos-criticos',title:'Equipos críticos (Portal)'},
+    'operacion-portal-tickets-abiertos':{vista:'tickets-abiertos',title:'Tickets abiertos (Portal)'},
+    'operacion-portal-infografias':{vista:'infografias',title:'Infografías (Portal)'}
   });
 
   function message(view, title, text){

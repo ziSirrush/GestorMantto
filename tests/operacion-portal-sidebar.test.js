@@ -126,7 +126,7 @@ test('cada permiso habilita exclusivamente su contenedor; módulo inactivo perma
     const active=f.views['view-'+s.route];
     assert.equal(active.classList.contains('active'),true);
     assert.ok(active.innerHTML.includes(s.title));
-    assert.match(active.innerHTML,/En construcción/);
+    assert.match(active.innerHTML,/no disponible/);
     const inactive=fixture([i],{inactive:i});await inactive.init();
     assert.equal(inactive.window.ManttoPermissions.canNavigate(s.route),false);
     await inactive.window.ManttoRouter.go(s.route);

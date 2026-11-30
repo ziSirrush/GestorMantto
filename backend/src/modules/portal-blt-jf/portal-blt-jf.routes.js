@@ -24,9 +24,13 @@ router.post('/pase', requireAuth, async (req, res) => {
       return res.status(403).json({ ok: false, code: 'PORTAL_BLT_VIEWER_DENIED', message: 'Sal del modo visor para abrir el Portal BLT.' });
     }
     const view = String((req.body && req.body.vista) || 'movimientos');
-    const permission = service.permissionFor(view);
+    const permissions = service.permissionsFor(view);
     const actor = req.actorUser || req.user;
-    if (!await hasEffectivePermission(Number(actor && actor.id_SB), permission)) {
+    let allowed = false;
+    for (const permission of permissions) {
+      if (await hasEffectivePermission(Number(actor && actor.id_SB), permission)) { allowed = true; break; }
+    }
+    if (!allowed) {
       return res.status(403).json({ ok: false, code: 'PORTAL_BLT_VISUAL_DENIED', message: 'No tienes acceso a esta vista del Portal BLT.' });
     }
     return res.json({ ok: true, data: service.issuePass(actor, view) });
