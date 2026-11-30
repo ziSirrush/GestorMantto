@@ -331,3 +331,21 @@ body.rd-modal-open{overflow:hidden}
 #view-resumen .rd-ex-recent input{width:16px;height:16px;margin:0;accent-color:#1b4fd8;flex-shrink:0;cursor:pointer}
 #view-resumen .rd-ex-recent:has(input:checked){background:#eff6ff;border-color:#93c5fd}
 #view-resumen .rd-ex-recent:has(input:disabled){opacity:.6;cursor:default}
+
+/* Foto 3: restauración de los cuatro indicadores operativos. */
+.rd-ex-restored{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;min-width:0}
+.rd-ex-metric{display:flex;flex-direction:column;gap:8px;min-width:0;padding:14px 12px}
+.rd-ex-metric h2{margin:0;font-size:14px;line-height:1.3}
+.rd-ex-metric-primary,.rd-ex-metric-item{font:inherit;display:grid;gap:5px;align-content:start;justify-items:start;min-width:0;min-height:0;border:0;background:transparent;color:#0d2e6e;text-align:left;padding:4px 0;overflow-wrap:anywhere}
+.rd-ex-metric-primary strong{font-size:clamp(24px,2.5vw,36px);line-height:1.15;color:#1b4fd8}
+.rd-ex-metric-pair{display:flex;gap:8px;min-width:0;align-items:stretch}
+.rd-ex-metric-pair .rd-ex-metric-item{flex:1 1 0;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:8px;min-width:0}
+.rd-ex-metric-item strong{font-size:26px;line-height:1.1}
+.rd-ex-metric-item span,.rd-ex-metric-item small,.rd-ex-metric-primary small,.rd-ex-metric-note{font-size:11px;color:#64748b;line-height:1.35}
+.rd-ex-metric button:not(:disabled){cursor:pointer}.rd-ex-metric button:not(:disabled):hover{background:#eff6ff;border-radius:10px}
+.rd-ex-metric-item.good strong,.rd-ex-metric-delta[data-tone="good"]{color:#15803d}
+.rd-ex-metric-item.bad strong,.rd-ex-metric-delta[data-tone="bad"]{color:#dc2626}
+.rd-ex-metric-item.blt strong{color:#1b4fd8}.rd-ex-metric-item.client strong{color:#0891b2}
+.rd-ex-metric-delta{font-size:12px;font-weight:800;color:#475569}
+@media(max-width:1250px){.rd-ex-restored{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.rd-ex-restored{grid-template-columns:1fr}}

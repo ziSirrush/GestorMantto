@@ -464,6 +464,28 @@
 <section class="rd-ex-bubble-group" aria-label="En críticos, no funcionando y fuera de SLA" data-rd-bubble-group hidden><button type="button" class="rd-ex-bubble rd-ex-bubble-criticos" data-rd-detail="criticos" data-rd-title="En críticos" data-rd-view-perm="KPI_EN_CRITICOS.VER" data-rd-action-perm="KPI_EN_CRITICOS.ABRIR_DETALLE" disabled hidden><span class="ico" data-estado-visual="CRITICO">💥</span><strong id="rd-criticos-dia">—</strong><span>En críticos</span></button>
 <button type="button" class="rd-ex-bubble rd-ex-bubble-nofunc" data-rd-detail="nofunc" data-rd-title="No funcionando" data-rd-view-perm="KPI_NO_FUNCIONANDO.VER" data-rd-action-perm="KPI_NO_FUNCIONANDO.ABRIR_DETALLE" disabled hidden><span class="ico" data-estado-visual="NO_FUNCIONANDO">🚧</span><strong id="rd-nofunc">—</strong><span>No funcionando</span></button>
 <button type="button" class="rd-ex-bubble rd-ex-bubble-sla" data-rd-detail="sla" data-rd-title="Fuera de SLA" data-rd-view-perm="KPI_FUERA_DE_SLA.VER" data-rd-action-perm="KPI_FUERA_DE_SLA.ABRIR_DETALLE" disabled hidden><span class="ico" data-estado-visual="FUERA_SLA">⌛</span><strong id="rd-sla">—</strong><span>Fuera de SLA</span></button></section></div>
+<div class="rd-ex-restored" aria-label="Indicadores operativos recuperados">
+<article class="rd-ex-card rd-ex-metric" data-rd-view-perm="KPI_PROM_LLEGADA.VER" hidden>
+<h2>Promedio tiempo de llegada</h2>
+<button type="button" class="rd-ex-metric-primary" data-rd-restored="1" data-rd-detail="conLlegada" data-rd-title="Tickets con tiempo de llegada válido" data-rd-view-perm="KPI_PROM_LLEGADA.VER" data-rd-action-perm="KPI_PROM_LLEGADA.ABRIR_DETALLE" disabled><strong id="rd-avg-llegada">—</strong><small>Horas registradas · promedio del día</small></button>
+</article>
+<article class="rd-ex-card rd-ex-metric" data-rd-view-perm="KPI_CERRADOS.VER|GRAFICAS_ESTADO_TICKETS.VER" hidden>
+<h2>Cierre del día</h2><div class="rd-ex-metric-pair">
+<button type="button" class="rd-ex-metric-item good" data-rd-restored="1" data-rd-detail="cierreFuncionando" data-rd-title="Cierre del día · Funcionando" data-rd-view-perm="KPI_CERRADOS.VER|GRAFICAS_ESTADO_TICKETS.VER" data-rd-action-perm="KPI_CERRADOS.ABRIR_DETALLE|GRAFICAS_ESTADO_TICKETS.ABRIR_DETALLE" disabled><span>Funcionando</span><strong id="rd-cierre-funcionando">—</strong></button>
+<button type="button" class="rd-ex-metric-item bad" data-rd-restored="1" data-rd-detail="cierreNoFuncionando" data-rd-title="Cierre del día · No funcionando" data-rd-view-perm="KPI_CERRADOS.VER|GRAFICAS_ESTADO_TICKETS.VER" data-rd-action-perm="KPI_CERRADOS.ABRIR_DETALLE|GRAFICAS_ESTADO_TICKETS.ABRIR_DETALLE" disabled><span>No funcionando</span><strong id="rd-cierre-nofunc">—</strong></button></div>
+<small class="rd-ex-metric-note" id="rd-cierre-pct">—</small><small class="rd-ex-metric-note">Tickets del día cerrados con estado final registrado.</small></article>
+<article class="rd-ex-card rd-ex-metric" data-rd-view-perm="KPI_RESP_BLT.VER|KPI_RESP_CLIENTE.VER|GRAFICAS_RESPONSABILIDAD.VER" hidden>
+<h2>Responsabilidad</h2><div class="rd-ex-metric-pair">
+<button type="button" class="rd-ex-metric-item blt" data-rd-restored="1" data-rd-detail="responsabilidadBlt" data-rd-title="Responsabilidad BLT" data-rd-view-perm="KPI_RESP_BLT.VER|GRAFICAS_RESPONSABILIDAD.VER" data-rd-action-perm="KPI_RESP_BLT.ABRIR_DETALLE|GRAFICAS_RESPONSABILIDAD.ABRIR_DETALLE" disabled hidden><span>BLT</span><strong id="rd-blt">—</strong><small id="rd-blt-pct">—</small></button>
+<button type="button" class="rd-ex-metric-item client" data-rd-restored="1" data-rd-detail="responsabilidadCliente" data-rd-title="Responsabilidad Cliente" data-rd-view-perm="KPI_RESP_CLIENTE.VER|GRAFICAS_RESPONSABILIDAD.VER" data-rd-action-perm="KPI_RESP_CLIENTE.ABRIR_DETALLE|GRAFICAS_RESPONSABILIDAD.ABRIR_DETALLE" disabled hidden><span>Cliente</span><strong id="rd-cli">—</strong><small id="rd-cli-pct">—</small></button></div>
+<small class="rd-ex-metric-note">% sobre todos los tickets del día.</small></article>
+<article class="rd-ex-card rd-ex-metric" data-rd-view-perm="GRAFICAS_ESTADO_TICKETS.VER" hidden>
+<h2>Equipos parados vs. ayer</h2><div class="rd-ex-metric-pair">
+<button type="button" class="rd-ex-metric-item" data-rd-restored="1" data-rd-detail="parados" data-rd-title="Equipos con tickets no cerrados · día seleccionado" data-rd-view-perm="GRAFICAS_ESTADO_TICKETS.VER" data-rd-action-perm="GRAFICAS_ESTADO_TICKETS.ABRIR_DETALLE" disabled><span>Día seleccionado</span><strong id="rd-parados">—</strong></button>
+<div class="rd-ex-metric-item"><span>Ayer</span><strong id="rd-parados-ayer">—</strong></div></div>
+<small class="rd-ex-metric-delta" id="rd-parados-delta" data-tone="neutral">—</small>
+<small class="rd-ex-metric-note" id="rd-parados-fecha">—</small><small class="rd-ex-metric-note">Equipos únicos con tickets no cerrados.</small></article>
+</div>
 <div class="rd-card rd-section rd-ex-ticket-section" data-rd-view-perm="TICKET_PERIODO_TICKETS_DEL_PERIODO.VER" hidden>
 <div class="rd-section-head"><h2>Tickets del periodo <small id="rd-count"></small></h2><div class="rd-filters"><input id="rd-search" placeholder="Buscar ticket, proyecto, zona..." type="search" hidden/><select id="rd-filter-et" aria-label="Estatus del ticket" hidden><option value="">Todos</option><option>Cerrado</option><option>En curso</option><option>Abierto</option></select></div></div>
 <div aria-label="Leyenda de emojis de tickets" class="rd-ticket-emoji-note" id="rd-ticket-emoji-note" role="note"><strong>Leyenda:</strong><span>🚨 Atrapado</span><span>💧 Filtración</span><span>⚡ Voltaje</span><span>🚧 No funcionando</span><span>⌛ Fuera de SLA</span><span>💥 Equipo crítico</span></div>
@@ -773,7 +795,7 @@
 <script src="./core/http.js?v=20260828-fase4-http-v001"></script>
 <script src="./core/data-sync.js?v=20261127-retiro-exp-f4-v001"></script>
 <script src="./core/human-time.js?v=20260914-horarios-f2-v001"></script>
-<script src="./core/module-loader.js?v=20261130-resumen-listas-burbujas-v001"></script>
+<script src="./core/module-loader.js?v=20261130-resumen-foto3-v001"></script>
 <script src="./core/router.js?v=20261127-retiro-exp-f4-v001"></script>
 <script src="./core/estados-visuales.js?v=20260723-v031-2a"></script>
 <script src="./core/pdf/pdf-engine.js?v=20260914-horarios-f2-v001"></script>

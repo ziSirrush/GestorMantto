@@ -61,7 +61,7 @@ async function getExecutiveData(req, entregasRecientes) {
   const dias = Math.max(1, Math.min(3650, Number.parseInt(req.query?.criticos_periodo || user.criticos_periodo,10) || 35));
   const minFallas = Math.max(1, Math.min(9999, Number.parseInt(req.query?.min_fallas || user.criticos_fallas,10) || 3));
   const [summary, critical] = await Promise.all([
-    engine.getResumenDia_exp(req, new Date(), {fecha:req.query?.fecha, soloDia:true, entregasRecientes:entregasRecientes.activa}),
+    engine.getResumenDia_exp(req, new Date(), {fecha:req.query?.fecha, soloDia:true, compararAyer:true, entregasRecientes:entregasRecientes.activa}),
     repository.getCriticosCodigos(req, dias, minFallas)
   ]);
   const codes = new Set(summary.tickets.map(row=>String(row.codigo_equipo||'').trim()).filter(Boolean));
@@ -69,6 +69,15 @@ async function getExecutiveData(req, entregasRecientes) {
     ok:true, source:'aiven', mode:'RESUMEN_DIA_EJECUTIVO_V001',
     period:summary.period, filters:summary.filters, selected_filters:summary.selected_filters,
     entregas_recientes:entregasRecientes,
+    // No enviar tickets de ayer al cliente. Se reutilizan las fórmulas del
+    // motor Experimental, con idénticos filtros y alcance para ambos días.
+    indicadores:summary.today && summary.yesterday ? {
+      promedio_llegada_horas:summary.today.promedio_llegada_horas,
+      cierre_dia:summary.today.cierre_dia,
+      responsabilidad:summary.today.responsabilidad,
+      equipos_parados:summary.today.equipos_parados,
+      equipos_parados_ayer:summary.yesterday.equipos_parados
+    } : null,
     promedios:summary.promedios, alcance:summary.alcance, generated_at:summary.generated_at,
     data:{
       tickets:summary.tickets.map(row=>({...row,zona_oficial:row.zona})),

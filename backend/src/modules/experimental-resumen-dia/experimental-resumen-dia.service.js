@@ -280,7 +280,7 @@ function mapTicket_exp(row) {
   };
 }
 
-// Motor compartido; sólo Operación pasa fecha y consulta de un día.
+// Motor compartido; Operación puede fijar la fecha y solicitar el comparativo del día anterior.
 function resolveDay_exp(now, requested) {
   const current = dateKeyInTimeZone_exp(now);
   if (requested == null || requested === '') return current;
@@ -304,7 +304,9 @@ async function getResumenDia_exp(req, now = new Date(), options = {}) {
   const monthStart = today.slice(0,7) + '-01';
   const zoneAlias = 'z_exp_ticket';
   const selection = buildSelection_exp(req, zoneAlias);
-  const filters = buildFilters_exp(req, (options.soloDia ? today : yesterday) + ' 00:00:00', tomorrow + ' 00:00:00');
+  // La vista ejecutiva mantiene sus filas y catálogo del día seleccionado;
+  // el comparativo usa el mismo universo y sólo amplía la lectura a ayer.
+  const filters = buildFilters_exp(req, (options.soloDia && !options.compararAyer ? today : yesterday) + ' 00:00:00', tomorrow + ' 00:00:00');
   const historic = buildFilters_exp(req, yearStart + ' 00:00:00', today + ' 00:00:00');
   const zoneJoinSql = canonicalZoneUni.ticketZoneJoinSql_uni('t', zoneAlias);
   const supervisorJoin = supervisorJoin_exp(zoneAlias);
@@ -393,7 +395,7 @@ async function getResumenDia_exp(req, now = new Date(), options = {}) {
     period: { today, yesterday, operational_today: dateKeyInTimeZone_exp(now) },
     selected_filters: selection.selected,
     alcance: { zona_ids: informationRecordScope.zoneIds_gnral(req), zonas },
-    filters: filterOptions_exp(catalogResult[0] || [], allToday, allYesterday, selection.selected),
+    filters: filterOptions_exp(catalogResult[0] || [], allToday, options.soloDia ? [] : allYesterday, selection.selected),
     today: todaySummary,
     yesterday: yesterdaySummary,
     tickets: todayRows.map(mapTicket_exp),

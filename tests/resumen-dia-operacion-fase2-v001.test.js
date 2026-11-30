@@ -22,7 +22,7 @@ test('DGB: contrato anterior, modo compacto optativo y criticidad oficial',async
     };
     if(request.includes('information-record-scope-gnral.service'))return{hasUnrestrictedUnitedScope_gnral:()=>false};
     if(request==='../experimental-resumen-dia/experimental-resumen-dia.service')return{getResumenDia_exp:async(r,now,options)=>{
-      summary++;assert.equal(r.informationAccess.dominio,'UNITED');assert.equal(options.soloDia,true);assert.equal(options.fecha,'2026-11-26');
+      summary++;assert.equal(r.informationAccess.dominio,'UNITED');assert.equal(options.soloDia,true);assert.equal(options.compararAyer,true);assert.equal(options.fecha,'2026-11-26');
       return {tickets:[{ticket:'T1',codigo_equipo:'EQ1',zona:'Z1'}],period:{today:options.fecha},filters:{disponibilidad:{}},promedios:{mes:{promedio:2},anio:{promedio:3}},alcance:{zona_ids:[7]}};
     }};
     return original.apply(this,arguments);
@@ -78,7 +78,8 @@ test('DGB: sólo elementos solicitados y compatibilidad de ruta y tabla',()=>{
     assert.equal((group[1].match(/data-rd-view-perm=/g)||[]).length,3);
     assert.equal((group[1].match(/data-rd-action-perm=/g)||[]).length,3);
   });
-  for(const id of ['rd-avg-llegada','rd-avg-cierre','rd-blt','rd-cli','rd-svg-caf-blt','rd-svg-resp','rd-bar-zona','rd-bar-tipo','rd-bar-edo'])assert.ok(!view.includes('id="'+id+'"'),id);
+  for(const id of ['rd-avg-llegada','rd-cierre-funcionando','rd-cierre-nofunc','rd-blt','rd-cli','rd-parados','rd-parados-ayer','rd-parados-delta'])assert.ok(view.includes('id="'+id+'"'),id);
+  for(const id of ['rd-avg-cierre','rd-svg-caf-blt','rd-svg-resp','rd-bar-zona','rd-bar-tipo','rd-bar-edo'])assert.ok(!view.includes('id="'+id+'"'),id);
   assert.match(read('backend/src/routes/data/resumen-dia.routes.js'),/groupingCodesAny: \['OPERACION'\]/);
   const js=read(frontend);assert.match(js,/const TICKETS_CONTEXTUAL_UNI_HEADERS = \[/);
   assert.match(js,/const initial = await fetchResumenInicial\(\)/);

@@ -10,6 +10,7 @@
   let selectedDay='', operationalToday='', filtersRd={estado:'',zona:'',supervisor:''}, filterCatalog=null, averagesRd=null;
   let offlineMode=false, dataReady=false, loadingRd=false, requestRevision=0, requestController=null;
   let recentAvailableRd=false, recentActiveRd=false;
+  let restoredMetricsRd=null;
   const pageSize = 30;
 
   function byId(id){ return document.getElementById(id); }
@@ -135,6 +136,29 @@
     }
     return '';
   }
+  // Normalizaciones equivalentes al motor Experimental para los detalles
+  // y el respaldo local. No sustituir responsabilidad registrada por inferencias.
+  function metricStatusRd(value){
+    const key=filterKeyRd(value);
+    if(key.includes('cerr'))return 'cerrado';
+    if(key.includes('curso')||key.includes('proceso'))return 'en_curso';
+    if(key.includes('abier')||key.includes('pend'))return 'abierto';
+    return 'otro';
+  }
+  function metricFinalRd(value){
+    const key=filterKeyRd(value);
+    if(key.includes('no func'))return 'no_funcionando';
+    if(key.includes('func'))return 'funcionando';
+    return key?'otro':'sin_dato';
+  }
+  function metricRespRd(value){
+    const key=filterKeyRd(value);
+    return key.includes('blt')?'blt':key.includes('client')?'cliente':'otro';
+  }
+  function metricArrivalRd(value){
+    const hours=Number(value);
+    return Number.isFinite(hours)&&hours>0&&hours<744?hours:null;
+  }
   function mapTicket(row){
     const caf = nrm(pick(row,['causa_falla','Causa_de_Falla','caf']));
     const fr = ymd(pick(row,['fecha_reporte','F_Reporte','fr']));
@@ -173,6 +197,10 @@
       sup: nrm(pick(row,['supervisor','Supervisor','sup'])), eqf: nrm(pick(row,['estatus_equipo_final','Estatus_Equipo_Final','eqf'])), cau: nrm(pick(row,['causa','Causa','cau'])), acc: nrm(pick(row,['accion_en_cierre','Accion_en_Cierre','acc'])),
       res: normalizeResp(pick(row,['responsabilidad','RESPONSABILID','res']), caf), caf,
       tll, tso,
+      rdArrivalHours:metricArrivalRd(pick(row,['tiempo_llegada','Tiempo_Llegada','tll'])),
+      rdStatus:metricStatusRd(pick(row,['estado_ticket','Estado_Ticket'])),
+      rdFinal:metricFinalRd(pick(row,['estatus_equipo_final','Estatus_Equipo_Final','eqf'])),
+      rdResp:metricRespRd(pick(row,['responsabilidad','RESPONSABILID','res'])),
       prd: nrm(pick(row,['tipo_equipo','Producto','prd'])), pri: nrm(pick(row,['prioridad','Prioridad_Proyecto','pri'])), xat: nrm(pick(row,['ticket_excede','Ticket_excede','xat'])),
       vobo_estado: nrm(pick(row,['vobo_estado','validacion_estado'])), vobo_comentario: nrm(pick(row,['vobo_comentario','comentario_validacion'])),
       ejecutivo_call: nrm(pick(row,['ejecutivo_call','Ejecutivo_Call'])), blt_empleado: nrm(pick(row,['blt_empleado','BLT_Empleado'])), persona_atiende: nrm(pick(row,['persona_que_atiende','Persona_que_atiende']))
@@ -236,7 +264,8 @@
       portafolio:(Array.isArray(data.portafolio)?data.portafolio:[]).map(mapPortafolio).filter(p=>p.cod||p.pro),
       criticalCodes:isLocal?null:new Set(data.criticos_codigos.map(nrm).filter(Boolean)),
       criticidad:data.criticidad||null, offline:isLocal, period:payload.period||null,
-      filters:payload.filters||null, averages:payload.promedios||null, recentAvailable,recentActive
+      filters:payload.filters||null, averages:payload.promedios||null,
+      indicators:isLocal?null:payload.indicadores||null, recentAvailable,recentActive
     };
   }
   function syncCriticalCriteriaFromSession(){
@@ -347,6 +376,7 @@
     view.querySelectorAll('[data-rd-view-perm]').forEach(el=>{el.hidden=!canRdAny(el.dataset.rdViewPerm);});
     view.querySelectorAll('[data-rd-action-perm]').forEach(el=>{
       el.disabled=!canRdAny(el.dataset.rdActionPerm)||!dataReady||loadingRd||
+        (el.dataset.rdRestored==='1'&&!offlineMode&&!restoredMetricsRd)||
         (offlineMode&&el.dataset.rdDetail==='criticos');
     });
     view.querySelectorAll('[data-rd-bubble-group]').forEach(group=>{
@@ -448,9 +478,65 @@
     if(next)next.disabled=loadingRd||(offlineMode?currentDayIdx<=0:key>=(operationalToday||todayKeyRd()));
     const refresh=byId('rd-refresh');if(refresh)refresh.disabled=loadingRd;
   }
+  // En línea se muestran los agregados calculados por Aiven/backend. El
+  // detalle conserva la misma definición; el promedio usa las horas
+  // registradas, no la duración recalculada para el detalle general.
+  function restoredDetailsRd(rows){
+    return {
+      conLlegada:rows.filter(t=>t.rdArrivalHours!=null).map(t=>({...t,tll:t.rdArrivalHours})),
+      cierreFuncionando:rows.filter(t=>t.rdStatus==='cerrado'&&t.rdFinal==='funcionando'),
+      cierreNoFuncionando:rows.filter(t=>t.rdStatus==='cerrado'&&t.rdFinal==='no_funcionando'),
+      responsabilidadBlt:rows.filter(t=>t.rdResp==='blt'),
+      responsabilidadCliente:rows.filter(t=>t.rdResp==='cliente'),
+      parados:rows.filter(t=>t.rdStatus!=='cerrado'&&Boolean(t.cod))
+    };
+  }
+  function countStoppedRd(rows){
+    return new Set(rows.filter(t=>t.rdStatus!=='cerrado'&&Boolean(t.cod)).map(t=>t.cod)).size;
+  }
+  function localRestoredMetricsRd(rows,detail){
+    const previousDay=shiftDayRd(selectedDay,-1);
+    // El exportador Offline entrega todas las filas del alcance firmado,
+    // incluidas fechas sin tickets. Es una comparación de la copia local,
+    // nunca de datos de Aiven posteriores al respaldo.
+    const previous=allTickets.filter(t=>t.fr===previousDay&&ticketMatchesRd(t));
+    const arrivals=detail.conLlegada,funcionando=detail.cierreFuncionando.length,no_funcionando=detail.cierreNoFuncionando.length;
+    const percentage=(n,d)=>d>0?Math.round(n/d*100):0;
+    return {
+      promedio_llegada_horas:arrivals.length?Number((arrivals.reduce((sum,t)=>sum+t.rdArrivalHours,0)/arrivals.length).toFixed(2)):null,
+      cierre_dia:{funcionando,no_funcionando,total:funcionando+no_funcionando,porcentaje_funcionando:percentage(funcionando,funcionando+no_funcionando)},
+      responsabilidad:{blt:detail.responsabilidadBlt.length,cliente:detail.responsabilidadCliente.length,porcentajes:{
+        blt:percentage(detail.responsabilidadBlt.length,rows.length),cliente:percentage(detail.responsabilidadCliente.length,rows.length)
+      }},
+      equipos_parados:countStoppedRd(rows),
+      equipos_parados_ayer:countStoppedRd(previous)
+    };
+  }
+  const RESTORED_METRIC_IDS_RD=['rd-avg-llegada','rd-cierre-funcionando','rd-cierre-nofunc','rd-cierre-pct','rd-blt','rd-cli','rd-blt-pct','rd-cli-pct','rd-parados','rd-parados-ayer','rd-parados-delta','rd-parados-fecha'];
+  function renderRestoredRd(metrics){
+    const integer=v=>Number.isSafeInteger(v)&&v>=0?v:'—';
+    const percent=v=>Number.isFinite(v)&&v>=0&&v<=100?v+'%':'—';
+    const closure=metrics?.cierre_dia,responsibility=metrics?.responsabilidad;
+    const arrival=metrics?.promedio_llegada_horas;
+    txt('rd-avg-llegada',Number.isFinite(arrival)?arrival.toLocaleString('es-MX',{maximumFractionDigits:2})+' h':'—');
+    txt('rd-cierre-funcionando',integer(closure?.funcionando));
+    txt('rd-cierre-nofunc',integer(closure?.no_funcionando));
+    txt('rd-cierre-pct',closure?.total>0?percent(closure.porcentaje_funcionando)+' funcionando':'—');
+    txt('rd-blt',integer(responsibility?.blt));txt('rd-cli',integer(responsibility?.cliente));
+    txt('rd-blt-pct',percent(responsibility?.porcentajes?.blt));txt('rd-cli-pct',percent(responsibility?.porcentajes?.cliente));
+    const current=integer(metrics?.equipos_parados),previous=integer(metrics?.equipos_parados_ayer);
+    txt('rd-parados',current);txt('rd-parados-ayer',previous);
+    const delta=typeof current==='number'&&typeof previous==='number'?current-previous:null;
+    txt('rd-parados-delta',delta===null?'—':delta===0?'Sin cambio':(delta>0?'+':'')+delta+' vs. ayer');
+    const comparison=byId('rd-parados-delta');
+    if(comparison)comparison.dataset.tone=delta===null||delta===0?'neutral':delta>0?'bad':'good';
+    txt('rd-parados-fecha',selectedDay?'Día anterior: '+fmtDate(shiftDayRd(selectedDay,-1)):'Día anterior');
+  }
   function renderEmptyState(){
     currentDayTickets=[];tableFiltered=[];window.ManttoResumenDia._detailData={};
     ['rd-total','rd-cerrados','rd-encurso','rd-abiertos','rd-atrap','rd-agua','rd-voltaje','rd-criticos-dia','rd-nofunc','rd-sla','rd-cerrados-pct','rd-encurso-pct','rd-abiertos-pct','rd-promedio-mes','rd-promedio-anio','rd-delta-mes','rd-delta-anio','rd-count','rd-page-info'].forEach(id=>txt(id,'—'));
+    RESTORED_METRIC_IDS_RD.forEach(id=>txt(id,'—'));
+    const comparison=byId('rd-parados-delta');if(comparison)comparison.dataset.tone='neutral';
     ['abiertos','encurso','cerrados'].forEach(key=>{const bar=byId('rd-bar-'+key);if(bar)bar.style.width='0%';});
     const th=byId('rd-thead'),tb=byId('rd-tbody');if(th)th.innerHTML=ticketsContextualUniHead();
     if(tb)tb.innerHTML='<tr><td colspan="18" class="rd-empty">Sin datos disponibles para mostrar.</td></tr>';
@@ -468,7 +554,9 @@
       averagesRd=offlineAveragesRd(selectedDay);
     }else currentDayTickets=allTickets;
     const tks=currentDayTickets,total=tks.length,crit=critSet();
+    const restored=restoredDetailsRd(tks);
     const data={
+      ...restored,
       todos:tks,
       abiertos:tks.filter(t=>t.et==='Abierto'),
       encurso:tks.filter(t=>t.et==='En curso'),
@@ -489,6 +577,7 @@
     for(const key of ['atrap','agua','voltaje','nofunc','sla'])txt('rd-'+key,data[key].length);
     txt('rd-criticos-dia',offlineMode?'—':new Set(data.criticos.map(t=>t.cod).filter(Boolean)).size);
     renderAverageRd('mes',averagesRd?.mes,total);renderAverageRd('anio',averagesRd?.anio,total);
+    renderRestoredRd(offlineMode?localRestoredMetricsRd(tks,restored):restoredMetricsRd);
     renderDatesRd();renderFiltersRd();applyExecutivePermissions();page=0;renderTable();hideDetail();
   }
 
@@ -855,7 +944,7 @@
   function clearContextRd(){
     requestRevision++;requestController?.abort();requestController=null;
     dataReady=false;loadingRd=false;offlineMode=false;selectedDay='';operationalToday='';
-    recentAvailableRd=false;recentActiveRd=false;
+    recentAvailableRd=false;recentActiveRd=false;restoredMetricsRd=null;
     filtersRd={estado:'',zona:'',supervisor:''};filterCatalog=null;averagesRd=null;
     allTickets=[];portafolioItems=[];dates=[];currentDayIdx=0;criticalEquipmentCodes=new Set();
     if(byId('rd-search'))byId('rd-search').value='';
@@ -883,6 +972,7 @@
       allTickets=initial.tickets;portafolioItems=initial.portafolio;
       offlineMode=initial.offline;
       recentAvailableRd=initial.recentAvailable;recentActiveRd=initial.recentActive;
+      restoredMetricsRd=initial.indicators;
       operationalToday=initial.period?.operational_today||todayKeyRd();
       if(offlineMode)prepareOfflineRd();
       else{
@@ -900,7 +990,7 @@
       ensureResumenVisualFixes();
     }catch(error){
       if(revision!==requestRevision||error?.name==='AbortError')return;
-      loadingRd=false;dataReady=false;offlineMode=false;recentAvailableRd=false;recentActiveRd=false;allTickets=[];portafolioItems=[];filterCatalog=null;averagesRd=null;criticalEquipmentCodes=new Set();
+      loadingRd=false;dataReady=false;offlineMode=false;recentAvailableRd=false;recentActiveRd=false;restoredMetricsRd=null;allTickets=[];portafolioItems=[];filterCatalog=null;averagesRd=null;criticalEquipmentCodes=new Set();
       renderEmptyState();setStatus('error','Resumen no disponible: '+String(error?.message||'Error de consulta').slice(0,200));
     }finally{if(revision===requestRevision){loadingRd=false;renderDatesRd();applyExecutivePermissions();}}
   }
