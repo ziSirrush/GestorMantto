@@ -6,9 +6,10 @@ const path=require('node:path');
 const root=path.resolve(__dirname,'..');
 const front=fs.readFileSync(path.join(root,'modules/callcenter/callcenter.js'),'utf8');
 
-test('Call Center consume MTBC y criticidad desde el snapshot inicial',()=>{
-  assert.match(front,/initialData\.mtbc_equipos/);
-  assert.match(front,/initialData\.mtbc_proyectos/);
+test('Call Center consume los dos MTBC agregados y criticidad desde el modo ejecutivo inicial',()=>{
+  assert.match(front,/payload\.mtbc\.anio/);
+  assert.match(front,/payload\.mtbc\.u365/);
+  assert.match(front,/CALLCENTER_EJECUTIVO_V001/);
   assert.match(front,/initialData\.criticos_codigos/);
   assert.match(front,/initialData\.criticidad/);
 });

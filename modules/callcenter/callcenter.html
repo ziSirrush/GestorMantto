@@ -1,131 +1,70 @@
 <div class="cc-page">
-  <div id="cc-dashboard-view" class="cc-dashboard-view">
-  <section class="cc-card cc-head">
-    <div>
-      <p class="cc-eyebrow">Dashboard</p>
-      <h1>Dashboard Call Center</h1>
-      <p>KPIs, alertas, gráficas y llamadas recurrentes por período.</p>
-    </div>
-    <div class="cc-status" id="cc-status"><span class="cc-dot loading"></span><span>Cargando Aiven...</span></div>
-  </section>
+<div id="cc-dashboard-view" class="cc-executive">
+<header class="cc-ex-head cc-ex-card">
+<div><p class="cc-ex-eyebrow">Operación</p><h1>Dashboard Call Center</h1><p class="cc-ex-description">Tickets y alertas del periodo seleccionado.</p><p class="cc-ex-date" id="cc-period-label">—</p></div>
+<div class="cc-ex-head-actions"><div class="cc-ex-date-controls"><label>Desde <input id="cc-from" type="date" aria-label="Desde"/></label><label>Hasta <input id="cc-to" type="date" aria-label="Hasta"/></label></div><button class="cc-btn primary" id="cc-refresh" type="button">↻ Actualizar</button><div class="cc-status" id="cc-status" role="status"><span class="cc-dot loading"></span><span>Cargando Aiven...</span></div></div>
+</header>
+<section class="cc-ex-card cc-ex-filter" id="cc-filter-card" aria-label="Filtros del Dashboard Call Center" hidden>
+<div class="cc-ex-filter-row"><label for="cc-estado">Estado</label><select id="cc-estado" class="cc-ex-select" disabled><option value="">Todos</option></select></div>
+<div class="cc-ex-filter-row"><label for="cc-zona">Zona Operativa</label><select id="cc-zona" class="cc-ex-select" disabled><option value="">Todas</option></select></div>
+<div class="cc-ex-filter-row"><label for="cc-supervisor">Supervisor</label><select id="cc-supervisor" class="cc-ex-select" disabled><option value="">Todos</option></select></div>
+<small>Se habilitan únicamente las opciones con al menos un reporte de falla en el periodo, compatibles con los otros filtros.</small>
+</section>
+<div class="cc-ex-main">
+<article class="cc-ex-card" data-cc-view-perm="KPI_TICKETS.VER" hidden><h2>Tickets del periodo</h2><button type="button" class="cc-ex-total" data-cc-detail="todos" data-cc-title="Tickets del periodo" data-cc-view-perm="KPI_TICKETS.VER" data-cc-action-perm="KPI_TICKETS.ABRIR_DETALLE" disabled><strong id="cc-total">—</strong><span>reportados en el periodo</span><small id="cc-daily-rate">—</small></button>
+<div class="cc-ex-averages"><div><small>Promedio diario mensual</small><strong id="cc-promedio-mes">—</strong><span id="cc-delta-mes"></span></div><div><small>Promedio diario anual</small><strong id="cc-promedio-anio">—</strong><span id="cc-delta-anio"></span></div></div>
+<p class="cc-ex-description">Promedios diarios de los días completos del mes y año anteriores a Desde, incluidos días sin tickets. La comparación usa el promedio diario del periodo.</p></article>
+<article class="cc-ex-card" data-cc-view-perm="GRAFICAS_ESTADO_TICKETS.VER|KPI_ABIERTOS.VER|KPI_EN_CURSO.VER|KPI_CERRADOS.VER" hidden><h2>Estado de tickets</h2><div class="cc-ex-states"><button type="button" class="cc-ex-status open" data-cc-detail="abiertos" data-cc-title="Abiertos" data-cc-view-perm="GRAFICAS_ESTADO_TICKETS.VER|KPI_ABIERTOS.VER" data-cc-action-perm="GRAFICAS_ESTADO_TICKETS.ABRIR_DETALLE|KPI_ABIERTOS.ABRIR_DETALLE" disabled hidden><span>Abiertos</span><strong id="cc-abiertos">—</strong><small id="cc-abiertos-pct">—</small></button>
+<button type="button" class="cc-ex-status progress" data-cc-detail="encurso" data-cc-title="En curso" data-cc-view-perm="GRAFICAS_ESTADO_TICKETS.VER|KPI_EN_CURSO.VER" data-cc-action-perm="GRAFICAS_ESTADO_TICKETS.ABRIR_DETALLE|KPI_EN_CURSO.ABRIR_DETALLE" disabled hidden><span>En curso</span><strong id="cc-encurso">—</strong><small id="cc-encurso-pct">—</small></button>
+<button type="button" class="cc-ex-status closed" data-cc-detail="cerrados" data-cc-title="Cerrados" data-cc-view-perm="GRAFICAS_ESTADO_TICKETS.VER|KPI_CERRADOS.VER" data-cc-action-perm="GRAFICAS_ESTADO_TICKETS.ABRIR_DETALLE|KPI_CERRADOS.ABRIR_DETALLE" disabled hidden><span>Cerrados</span><strong id="cc-cerrados">—</strong><small id="cc-cerrados-pct">—</small></button></div><div class="cc-ex-progress" aria-label="Distribución de estados de tickets"><button type="button" id="cc-bar-abiertos" class="cc-ex-bar open" style="width:0%" aria-label="Abiertos" data-cc-detail="abiertos" data-cc-title="Abiertos" data-cc-view-perm="GRAFICAS_ESTADO_TICKETS.VER|KPI_ABIERTOS.VER" data-cc-action-perm="GRAFICAS_ESTADO_TICKETS.ABRIR_DETALLE|KPI_ABIERTOS.ABRIR_DETALLE" disabled hidden></button>
+<button type="button" id="cc-bar-encurso" class="cc-ex-bar progress" style="width:0%" aria-label="En curso" data-cc-detail="encurso" data-cc-title="En curso" data-cc-view-perm="GRAFICAS_ESTADO_TICKETS.VER|KPI_EN_CURSO.VER" data-cc-action-perm="GRAFICAS_ESTADO_TICKETS.ABRIR_DETALLE|KPI_EN_CURSO.ABRIR_DETALLE" disabled hidden></button>
+<button type="button" id="cc-bar-cerrados" class="cc-ex-bar closed" style="width:0%" aria-label="Cerrados" data-cc-detail="cerrados" data-cc-title="Cerrados" data-cc-view-perm="GRAFICAS_ESTADO_TICKETS.VER|KPI_CERRADOS.VER" data-cc-action-perm="GRAFICAS_ESTADO_TICKETS.ABRIR_DETALLE|KPI_CERRADOS.ABRIR_DETALLE" disabled hidden></button></div></article>
+</div>
+<div class="cc-ex-bubbles" aria-label="Alertas del periodo">
+<section class="cc-ex-bubble-group" aria-label="Atrapados, filtración y voltaje" data-cc-bubble-group hidden><button type="button" class="cc-ex-bubble cc-ex-bubble-atrap" data-cc-detail="atrap" data-cc-title="Atrapados" data-cc-view-perm="KPI_ATRAPADOS.VER" data-cc-action-perm="KPI_ATRAPADOS.ABRIR_DETALLE" disabled hidden><span class="ico" data-estado-visual="ATRAPADO">🚨</span><strong id="cc-atrap">—</strong><span>Atrapados</span></button>
+<button type="button" class="cc-ex-bubble cc-ex-bubble-agua" data-cc-detail="agua" data-cc-title="Filtración" data-cc-view-perm="KPI_FILTRACIONES.VER" data-cc-action-perm="KPI_FILTRACIONES.ABRIR_DETALLE" disabled hidden><span class="ico" data-estado-visual="FILTRACION">💧</span><strong id="cc-agua">—</strong><span>Filtración</span></button>
+<button type="button" class="cc-ex-bubble cc-ex-bubble-voltaje" data-cc-detail="voltaje" data-cc-title="Voltaje" data-cc-view-perm="KPI_VOLTAJE.VER" data-cc-action-perm="KPI_VOLTAJE.ABRIR_DETALLE" disabled hidden><span class="ico" data-estado-visual="VOLTAJE">⚡</span><strong id="cc-voltaje">—</strong><span>Voltaje</span></button>
+</section>
+<section class="cc-ex-bubble-group" aria-label="En críticos, no funcionando y fuera de SLA" data-cc-bubble-group hidden><button type="button" class="cc-ex-bubble cc-ex-bubble-criticos" data-cc-detail="criticos" data-cc-title="En críticos" data-cc-view-perm="KPI_EN_CRITICOS.VER" data-cc-action-perm="KPI_EN_CRITICOS.ABRIR_DETALLE" disabled hidden><span class="ico" data-estado-visual="CRITICO">💥</span><strong id="cc-criticos">—</strong><span>En críticos</span></button>
+<button type="button" class="cc-ex-bubble cc-ex-bubble-nofunc" data-cc-detail="nofunc" data-cc-title="No funcionando" data-cc-view-perm="KPI_NO_FUNCIONANDO.VER" data-cc-action-perm="KPI_NO_FUNCIONANDO.ABRIR_DETALLE" disabled hidden><span class="ico" data-estado-visual="NO_FUNCIONANDO">🚧</span><strong id="cc-nofunc">—</strong><span>No funcionando</span></button>
+<button type="button" class="cc-ex-bubble cc-ex-bubble-sla" data-cc-detail="sla" data-cc-title="Fuera de SLA" data-cc-view-perm="KPI_FUERA_DE_SLA.VER" data-cc-action-perm="KPI_FUERA_DE_SLA.ABRIR_DETALLE" disabled hidden><span class="ico" data-estado-visual="FUERA_SLA">⌛</span><strong id="cc-sla">—</strong><span>Fuera de SLA</span></button></section></div>
+<div class="cc-ex-restored" aria-label="Indicadores operativos recuperados">
+<article class="cc-ex-card cc-ex-metric" data-cc-view-perm="KPI_PROM_LLEGADA.VER" hidden>
+<h2>Promedio tiempo de llegada</h2>
+<button type="button" class="cc-ex-metric-primary" data-cc-restored="1" data-cc-detail="conLlegada" data-cc-title="Tickets con tiempo de llegada válido" data-cc-view-perm="KPI_PROM_LLEGADA.VER" data-cc-action-perm="KPI_PROM_LLEGADA.ABRIR_DETALLE" disabled><strong id="cc-avg-llegada">—</strong><small>Horas registradas · promedio del periodo</small></button>
+</article>
+<article class="cc-ex-card cc-ex-metric" data-cc-view-perm="KPI_CERRADOS.VER|GRAFICAS_ESTADO_TICKETS.VER" hidden>
+<h2>Cierre del periodo</h2><div class="cc-ex-metric-pair">
+<button type="button" class="cc-ex-metric-item good" data-cc-restored="1" data-cc-detail="cierreFuncionando" data-cc-title="Cierre del periodo · Funcionando" data-cc-view-perm="KPI_CERRADOS.VER|GRAFICAS_ESTADO_TICKETS.VER" data-cc-action-perm="KPI_CERRADOS.ABRIR_DETALLE|GRAFICAS_ESTADO_TICKETS.ABRIR_DETALLE" disabled><span>Funcionando</span><strong id="cc-cierre-funcionando">—</strong></button>
+<button type="button" class="cc-ex-metric-item bad" data-cc-restored="1" data-cc-detail="cierreNoFuncionando" data-cc-title="Cierre del periodo · No funcionando" data-cc-view-perm="KPI_CERRADOS.VER|GRAFICAS_ESTADO_TICKETS.VER" data-cc-action-perm="KPI_CERRADOS.ABRIR_DETALLE|GRAFICAS_ESTADO_TICKETS.ABRIR_DETALLE" disabled><span>No funcionando</span><strong id="cc-cierre-nofunc">—</strong></button></div>
+<small class="cc-ex-metric-note" id="cc-cierre-pct">—</small><small class="cc-ex-metric-note">Tickets del periodo cerrados con estado final registrado.</small></article>
+<article class="cc-ex-card cc-ex-metric" data-cc-view-perm="KPI_RESP_BLT.VER|KPI_RESP_CLIENTE.VER|GRAFICAS_RESPONSABILIDAD.VER" hidden>
+<h2>Responsabilidad</h2><div class="cc-ex-metric-pair">
+<button type="button" class="cc-ex-metric-item blt" data-cc-restored="1" data-cc-detail="responsabilidadBlt" data-cc-title="Responsabilidad BLT" data-cc-view-perm="KPI_RESP_BLT.VER|GRAFICAS_RESPONSABILIDAD.VER" data-cc-action-perm="KPI_RESP_BLT.ABRIR_DETALLE|GRAFICAS_RESPONSABILIDAD.ABRIR_DETALLE" disabled hidden><span>BLT</span><strong id="cc-blt">—</strong><small id="cc-blt-pct">—</small></button>
+<button type="button" class="cc-ex-metric-item client" data-cc-restored="1" data-cc-detail="responsabilidadCliente" data-cc-title="Responsabilidad Cliente" data-cc-view-perm="KPI_RESP_CLIENTE.VER|GRAFICAS_RESPONSABILIDAD.VER" data-cc-action-perm="KPI_RESP_CLIENTE.ABRIR_DETALLE|GRAFICAS_RESPONSABILIDAD.ABRIR_DETALLE" disabled hidden><span>Cliente</span><strong id="cc-cli">—</strong><small id="cc-cli-pct">—</small></button></div>
+<small class="cc-ex-metric-note">% sobre todos los tickets del periodo.</small></article>
+<article class="cc-ex-card cc-ex-metric" data-cc-view-perm="GRAFICAS_ESTADO_TICKETS.VER" hidden>
+<h2>Equipos parados vs. periodo anterior</h2><div class="cc-ex-metric-pair">
+<button type="button" class="cc-ex-metric-item" data-cc-restored="1" data-cc-detail="parados" data-cc-title="Equipos con tickets no cerrados · periodo seleccionado" data-cc-view-perm="GRAFICAS_ESTADO_TICKETS.VER" data-cc-action-perm="GRAFICAS_ESTADO_TICKETS.ABRIR_DETALLE" disabled><span>Periodo seleccionado</span><strong id="cc-parados">—</strong></button>
+<div class="cc-ex-metric-item"><span>Anterior</span><strong id="cc-parados-ayer">—</strong></div></div>
+<small class="cc-ex-metric-delta" id="cc-parados-delta" data-tone="neutral">—</small>
+<small class="cc-ex-metric-note" id="cc-parados-fecha">—</small><small class="cc-ex-metric-note">Equipos únicos con tickets no cerrados.</small></article>
+</div>
+<div class="cc-ex-mtbc" aria-label="MTBC y llamadas vigentes">
+<article class="cc-ex-card cc-ex-metric" data-cc-view-perm="KPI_PROM_MTBC_ANO_ACTUAL.VER" hidden><h2>MTBC Año Actual</h2><div class="cc-ex-mtbc-value" id="cc-mtbc-anio">—</div><small class="cc-ex-metric-note">Equipos activos con falla BLT en el año.</small></article>
+<article class="cc-ex-card cc-ex-metric" data-cc-view-perm="KPI_PROM_MTBC_U365.VER" hidden><h2>MTBC U365D</h2><div class="cc-ex-mtbc-value" id="cc-mtbc-365">—</div><small class="cc-ex-metric-note">Equipos activos con falla BLT en las últimas 365 fechas.</small></article>
+<article class="cc-ex-card cc-ex-metric" data-cc-view-perm="U365D_LLAMADAS_U365D_PROYECTO.VER" hidden><h2>Llamadas U365D</h2><button class="cc-btn primary" id="cc-u365-proy-open" data-cc-action-perm="U365D_LLAMADAS_U365D_PROYECTO.ABRIR_DETALLE" type="button" disabled>Por proyecto</button><small class="cc-ex-metric-note">Alcance UNITED vigente.</small></article>
+<article class="cc-ex-card cc-ex-metric" data-cc-view-perm="U365D_LLAMADAS_U365D_EQUIPO.VER" hidden><h2>Llamadas U365D</h2><button class="cc-btn primary" id="cc-u365-eq-open" data-cc-action-perm="U365D_LLAMADAS_U365D_EQUIPO.ABRIR_DETALLE" type="button" disabled>Por equipo</button><small class="cc-ex-metric-note">Alcance UNITED vigente.</small></article>
+<p class="cc-ex-description cc-ex-mtbc-note" id="cc-mtbc-reference">MTBC y llamadas U365D conservan sus ventanas actuales, independientes de Desde–Hasta.</p>
+</div>
+<div class="cc-card cc-section cc-ex-ticket-section" data-cc-view-perm="TABLA_TICKETS_TICKETS_DEL_PERIODO.VER" hidden>
+<div class="cc-section-head"><h2>Tickets del periodo <small id="cc-count"></small></h2><div class="cc-ticket-tools"><input id="cc-search" placeholder="Buscar ticket, proyecto, zona..." type="search" hidden/><select id="cc-filter-et" aria-label="Estatus del ticket" hidden><option value="">Todos</option><option>Cerrado</option><option>En curso</option><option>Abierto</option></select></div></div>
+<div aria-label="Leyenda de emojis de tickets" class="rd-ticket-emoji-note" id="cc-ticket-emoji-note" role="note"><strong>Leyenda:</strong><span>🚨 Atrapado</span><span>💧 Filtración</span><span>⚡ Voltaje</span><span>🚧 No funcionando</span><span>⌛ Fuera de SLA</span><span>💥 Equipo crítico</span></div>
+<div class="cc-table-wrap"><table class="cc-table rd-tickets-contextual-uni"><thead id="cc-thead"></thead><tbody id="cc-tbody"></tbody></table></div>
+<div class="cc-pagination"><button id="cc-page-prev" type="button">← Anterior</button><span id="cc-page-info">—</span><button id="cc-page-next" type="button">Siguiente →</button></div>
+</div>
 
-  <section class="cc-card cc-filters">
-    <label>Desde <input type="date" id="cc-from" /></label>
-    <label>Hasta <input type="date" id="cc-to" /></label>
-    <label>Zona <select id="cc-zona"><option value="">Todas</option></select></label>
-    <button class="cc-btn primary" id="cc-refresh" type="button">↻ Actualizar</button>
-    <span id="cc-updated" class="cc-updated">—</span>
-  </section>
-
-  <section class="cc-kpi-group" data-cc-group="operacion">
-    <button class="cc-group-toggle" type="button" data-cc-group-toggle="operacion" aria-expanded="true">
-      <span>Operación</span><span class="cc-group-chevron">⌄</span>
-    </button>
-    <div class="cc-grid kpi-4 cc-kpi-grid">
-      <article class="cc-kpi g-blue"><div class="ico" data-estado-visual="TICKET">🎫</div><div class="val" id="cc-total">—</div><div class="lbl">Tickets</div><div class="sub">Período seleccionado</div></article>
-      <article class="cc-kpi g-green clickable" data-cc-detail="cerrados"><div class="ico" data-estado-visual="CERRADO">✓</div><div class="val" id="cc-cerrados">—</div><div class="lbl">Cerrados</div><div class="sub" id="cc-cerrados-pct">—</div></article>
-      <article class="cc-kpi g-orange clickable" data-cc-detail="encurso"><div class="ico" data-estado-visual="EN_CURSO">⏳</div><div class="val" id="cc-encurso">—</div><div class="lbl">En curso</div><div class="sub" id="cc-encurso-pct">—</div></article>
-      <article class="cc-kpi g-red clickable" data-cc-detail="abiertos"><div class="ico" data-estado-visual="ABIERTO">🔴</div><div class="val" id="cc-abiertos">—</div><div class="lbl">Abiertos</div><div class="sub" id="cc-abiertos-pct">—</div></article>
-      <article class="cc-kpi g-indigo clickable" data-cc-detail="blt"><div class="ico" data-estado-visual="RESPONSABILIDAD_BLT">🛠️</div><div class="val" id="cc-blt">—</div><div class="lbl">Resp. BLT</div><div class="sub" id="cc-blt-pct">—</div></article>
-      <article class="cc-kpi g-cyan clickable" data-cc-detail="cliente"><div class="ico" data-estado-visual="RESPONSABILIDAD_CLIENTE">👤</div><div class="val" id="cc-cli">—</div><div class="lbl">Resp. Cliente</div><div class="sub" id="cc-cli-pct">—</div></article>
-      <article class="cc-kpi g-slate clickable" data-cc-detail="sinresponsable"><div class="ico">⚠️</div><div class="val" id="cc-sin-resp">—</div><div class="lbl">Tickets sin responsable</div><div class="sub">Ver detalle</div></article>
-    </div>
-  </section>
-
-  <section class="cc-kpi-group" data-cc-group="alertas">
-    <button class="cc-group-toggle" type="button" data-cc-group-toggle="alertas" aria-expanded="true">
-      <span>Alertas</span><span class="cc-group-chevron">⌄</span>
-    </button>
-    <div class="cc-grid kpi-4 cc-kpi-grid">
-      <article class="cc-kpi g-red clickable" data-cc-detail="atrap"><div class="ico" data-estado-visual="ATRAPADO">🚨</div><div class="val" id="cc-atrap">—</div><div class="lbl">Atrapados</div><div class="sub">Ver detalle</div></article>
-      <article class="cc-kpi g-cyan clickable" data-cc-detail="agua"><div class="ico" data-estado-visual="FILTRACION">💧</div><div class="val" id="cc-agua">—</div><div class="lbl">Filtraciones</div><div class="sub">Ver detalle</div></article>
-      <article class="cc-kpi g-purple clickable" data-cc-detail="voltaje"><div class="ico" data-estado-visual="VOLTAJE">⚡</div><div class="val" id="cc-voltaje">—</div><div class="lbl">Voltaje</div><div class="sub">Ver detalle</div></article>
-      <article class="cc-kpi g-darkred clickable" data-cc-detail="criticos"><div class="ico" data-estado-visual="CRITICO">💥</div><div class="val" id="cc-criticos">—</div><div class="lbl">En críticos</div><div class="sub">Ver detalle</div></article>
-      <button class="cc-kpi g-dark clickable cc-kpi-button" id="cc-nofunc-toggle" type="button" aria-expanded="false"><div class="ico" data-estado-visual="NO_FUNCIONANDO">🚧</div><div class="val" id="cc-nofunc">—</div><div class="lbl">No Funcionando</div><div class="sub">Mostrar tabla</div></button>
-      <article class="cc-kpi g-slate clickable" data-cc-detail="sla"><div class="ico" data-estado-visual="FUERA_SLA">⌛</div><div class="val" id="cc-sla">—</div><div class="lbl">Fuera de SLA</div><div class="sub" id="cc-sla-pct">—</div></article>
-      <article class="cc-kpi g-darkred clickable" data-cc-detail="cerradossinresponsable"><div class="ico">🚨</div><div class="val" id="cc-cerrados-sin-resp">—</div><div class="lbl">Tickets cerrados sin responsable</div><div class="sub">Ver detalle</div></article>
-    </div>
-    <section class="cc-card cc-section cc-no-func cc-context-panel" id="cc-nofunc-section" hidden>
-      <div class="cc-section-head"><h2>🚧 Equipos No Funcionando en el período</h2><span id="cc-nf-info">—</span></div>
-      <div class="estado-leyenda-host-gnral" data-estados-leyenda="CRITICO,ATRAPADO,FILTRACION,VOLTAJE,NO_FUNCIONANDO,FUERA_SLA"></div>
-      <div class="cc-table-wrap"><table class="cc-table"><thead><tr><th>Ticket</th><th>Estado</th><th>Equipo</th><th>Proyecto</th><th>Zona</th><th>Asunto</th><th>F. Reporte</th><th>Resp.</th><th>Crítico</th></tr></thead><tbody id="cc-nofunc-tbody"></tbody></table></div>
-      <div class="cc-pagination"><button id="cc-nf-prev" type="button">← Anterior</button><span></span><button id="cc-nf-next" type="button">Siguiente →</button></div>
-    </section>
-  </section>
-
-  <section class="cc-kpi-group cc-mobile-collapsed" data-cc-group="indicadores">
-    <button class="cc-group-toggle" type="button" data-cc-group-toggle="indicadores" aria-expanded="false">
-      <span>Indicadores</span><span class="cc-group-chevron">›</span>
-    </button>
-    <div class="cc-grid kpi-4 cc-kpi-grid">
-      <article class="cc-kpi g-teal"><div class="ico">⏱️</div><div class="val" id="cc-avg-llegada">—</div><div class="lbl">Prom. llegada</div><div class="sub">Tiempo promedio</div></article>
-      <article class="cc-kpi g-blue"><div class="ico">🕘</div><div class="val" id="cc-avg-cierre">—</div><div class="lbl">Prom. cierre</div><div class="sub">Equipos resueltos</div></article>
-      <article class="cc-kpi g-indigo"><div class="ico">📈</div><div class="val" id="cc-mtbc-anio">—</div><div class="lbl">MTBC Año Actual</div><div class="sub">Equipos con falla · RESP BLT</div></article>
-      <article class="cc-kpi g-purple"><div class="ico">📆</div><div class="val" id="cc-mtbc-365">—</div><div class="lbl">MTBC U365</div><div class="sub">Equipos con falla · RESP BLT</div></article>
-    </div>
-  </section>
-
-  <section class="cc-u365-block">
-    <div class="cc-grid kpi-2 cc-u365-actions">
-      <button class="cc-kpi g-blue clickable cc-kpi-button" id="cc-u365-proy-open" type="button"><div class="ico">📊</div><div class="lbl">Llamadas U365d</div><div class="sub">Por proyecto · Abrir detalle</div></button>
-      <button class="cc-kpi g-indigo clickable cc-kpi-button" id="cc-u365-eq-open" type="button"><div class="ico">🔧</div><div class="lbl">Llamadas U365d</div><div class="sub">Por equipo · Abrir detalle</div></button>
-    </div>
-  </section>
-
-  <section class="cc-chart-grid">
-    <article class="cc-card cc-chart"><h2>Estado tickets</h2><svg id="cc-svg-estado" viewBox="0 0 130 130"></svg><div class="cc-legend" id="cc-leg-estado"></div></article>
-    <article class="cc-card cc-chart"><h2>Responsabilidad</h2><svg id="cc-svg-resp" viewBox="0 0 130 130"></svg><div class="cc-legend" id="cc-leg-resp"></div></article>
-    <article class="cc-card cc-chart"><h2>Causa falla — BLT</h2><svg id="cc-svg-caf-blt" viewBox="0 0 130 130"></svg><div class="cc-legend" id="cc-leg-caf-blt"></div></article>
-    <article class="cc-card cc-chart"><h2>Causa falla — Cliente</h2><svg id="cc-svg-caf-cli" viewBox="0 0 130 130"></svg><div class="cc-legend" id="cc-leg-caf-cli"></div></article>
-  </section>
-
-  <section class="cc-bars-grid">
-    <article class="cc-card cc-section"><h2>📍 Tickets por zona operativa</h2><div class="cc-bars" id="cc-bar-zona"></div></article>
-    <article class="cc-card cc-section"><h2>🛠️ Por tipo de equipo</h2><div class="cc-bars" id="cc-bar-tipo"></div></article>
-    <article class="cc-card cc-section"><h2>📊 Por estado de la República</h2><div class="cc-bars" id="cc-bar-estado"></div></article>
-  </section>
-
-
-
-
-
-  <section class="cc-card cc-section">
-    <div class="cc-section-head"><h2>☎️ Equipos con más llamadas del período</h2><span id="cc-top-eq-count">—</span></div>
-    <div class="estado-leyenda-host-gnral" data-estados-leyenda="CRITICO,ATRAPADO,FILTRACION,VOLTAJE,NO_FUNCIONANDO,FUERA_SLA"></div>
-    <div class="cc-table-wrap"><table class="cc-table"><thead><tr><th>Zona</th><th>Proyecto</th><th>Equipo</th><th>Ref. en sitio</th><th>Llamadas</th><th>Resp. BLT</th><th>Resp. Cliente</th><th>Tickets sin responsable</th><th>MTBC Año Actual</th><th>MTBC U365</th></tr></thead><tbody id="cc-top-equipos-tbody"></tbody></table></div>
-  </section>
-
-  <section class="cc-card cc-section">
-    <div class="cc-section-head"><h2>🏢 Proyectos con más llamadas del período</h2><span id="cc-top-pro-count">—</span></div>
-    <div class="estado-leyenda-host-gnral" data-estados-leyenda="CRITICO,ATRAPADO,FILTRACION,VOLTAJE,NO_FUNCIONANDO,FUERA_SLA"></div>
-    <div class="cc-table-wrap"><table class="cc-table"><thead><tr><th>Zona</th><th>Proyecto</th><th>Equipos activos</th><th>Llamadas</th><th>Resp. BLT</th><th>Resp. Cliente</th><th>MTBC Año Actual</th><th>MTBC U365</th><th>Cantidad de equipos críticos</th></tr></thead><tbody id="cc-top-proyectos-tbody"></tbody></table></div>
-  </section>
-
-  <section class="cc-card cc-section">
-    <div class="cc-section-head cc-ticket-head">
-      <h2>🎫 Tickets del período <small id="cc-count"></small></h2>
-      <div class="cc-ticket-tools">
-        <input id="cc-search" type="search" placeholder="Buscar ticket, proyecto, zona..." />
-        <select id="cc-filter-et"><option value="">Todos</option><option>Cerrado</option><option>En curso</option><option>Abierto</option></select>
-      </div>
-    </div>
-    <div id="cc-ticket-emoji-note" class="rd-ticket-emoji-note" role="note" aria-label="Leyenda de emojis de tickets">
-      <strong>Leyenda:</strong>
-      <span>🚨 Atrapado</span>
-      <span>💧 Filtración</span>
-      <span>⚡ Voltaje</span>
-      <span>🚧 No funcionando</span>
-      <span>⌛ Fuera de SLA</span>
-      <span>💥 Equipo crítico</span>
-    </div>
-    <div class="cc-table-wrap"><table class="cc-table rd-tickets-contextual-uni"><thead id="cc-thead"></thead><tbody id="cc-tbody"></tbody></table></div>
-    <div class="cc-pagination"><button id="cc-page-prev" type="button">← Anterior</button><span id="cc-page-info">—</span><button id="cc-page-next" type="button">Siguiente →</button></div>
-  </section>
-
-
-
-  </div>
-
+</div>
   <section class="cc-u365-detail" id="cc-u365-proyectos-view" hidden aria-labelledby="cc-u365-proyectos-title">
     <section class="cc-card cc-head cc-detail-head">
       <div>
@@ -160,10 +99,11 @@
     </section>
   </section>
 
-  <section class="cc-modal" id="cc-detail-modal" hidden>
+  <section class="cc-modal" id="cc-detail-modal" role="dialog" aria-modal="true" aria-labelledby="cc-modal-title" hidden>
     <div class="cc-modal-panel">
       <div class="cc-modal-head"><div><h2 id="cc-modal-title">Detalle</h2><p id="cc-modal-subtitle">—</p></div><button class="cc-modal-close" id="cc-modal-close" type="button">×</button></div>
-      <div class="cc-table-wrap cc-modal-table"><table class="cc-table"><thead id="cc-modal-thead"></thead><tbody id="cc-modal-tbody"></tbody></table></div>
+      <div class="cc-table-wrap cc-modal-table"><table class="cc-table rd-tickets-contextual-uni"><thead id="cc-modal-thead"></thead><tbody id="cc-modal-tbody"></tbody></table></div>
+      <div class="cc-pagination"><button id="cc-modal-prev" type="button">← Anterior</button><span id="cc-modal-page-info">—</span><button id="cc-modal-next" type="button">Siguiente →</button></div>
     </div>
   </section>
 </div>

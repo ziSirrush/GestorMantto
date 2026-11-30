@@ -120,3 +120,100 @@
 .cc-pagination{justify-content:center;flex-wrap:wrap;gap:10px}
 .cc-pagination button{min-width:30px;min-height:30px}
 .cc-pagination span{min-width:110px;text-align:center}
+
+/* Foto 1: diseño ejecutivo del Resumen aplicado a Call Center. */
+/* Revisión MTTO fase 2: presentación Experimental sobre la ruta DGB. */
+#view-callcenter [hidden]{display:none!important}
+#view-callcenter{background:#f4f7fc;padding:clamp(12px,1vw,20px);width:100%;max-width:none;min-width:0;box-sizing:border-box}
+.cc-executive{width:100%;max-width:none;min-width:0;margin:0;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;color:#1e293b}
+.cc-ex-card{background:#fff;border:1px solid #dbe4f0;border-radius:18px;box-shadow:0 10px 28px rgba(13,46,110,.07);padding:14px 16px;min-width:0}
+.cc-ex-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.cc-ex-eyebrow{margin:0 0 6px;color:#1b4fd8;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.08em}
+.cc-ex-head h1{margin:0;color:#0d2e6e;font-size:clamp(24px,2vw,30px);line-height:1.12}
+.cc-ex-description{margin:4px 0;color:#64748b;font-size:12px;line-height:1.45}
+.cc-ex-date{margin:5px 0 2px;color:#1b4fd8;font-size:14px;font-weight:750}
+.cc-ex-head small,.cc-ex-filter small{color:#64748b;font-size:11px}
+.cc-ex-head-actions,.cc-ex-date-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.cc-ex-head-actions{justify-content:flex-end}
+.cc-ex-date-controls input{height:38px;border:1px solid #cbd5e1;border-radius:9px;background:#fff;color:#0d2e6e;font:inherit;padding:0 8px;max-width:155px}
+.cc-ex-filter{padding:12px 14px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 14px}
+.cc-ex-filter-row{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:6px;min-width:0}
+.cc-ex-filter-row>label{font-size:12px;font-weight:800;color:#334155}
+.cc-ex-filter>small{grid-column:1/-1}
+.cc-ex-select{width:100%;min-width:0;max-width:100%;min-height:38px;border:1px solid #cbd5e1;border-radius:9px;background:#fff;color:#0d2e6e;font:inherit;font-size:13px;font-weight:700;padding:6px 10px}
+.cc-ex-select:disabled{opacity:.55;cursor:not-allowed}
+.cc-ex-select option:disabled{color:#94a3b8}
+.cc-ex-main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-width:0}
+.cc-ex-card h2{margin:0 0 10px;color:#0d2e6e;font-size:16px;font-weight:750}
+.cc-ex-total,.cc-ex-status,.cc-ex-bubble{font:inherit;background:transparent;border:0;cursor:pointer;color:inherit}
+.cc-ex-total{text-align:left;padding:0;display:flex;flex-direction:column;gap:6px}
+.cc-ex-total strong{font-size:clamp(40px,7vw,54px);font-weight:850;color:#1b4fd8;line-height:1}
+.cc-ex-total span,.cc-ex-averages small,.cc-ex-averages span{font-size:11px;color:#64748b}
+.cc-ex-averages{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px;min-width:0}
+.cc-ex-averages>div{border:1px solid #dbe4f0;border-radius:10px;padding:8px;display:grid;gap:3px;min-width:0}
+.cc-ex-averages strong{font-size:20px;color:#0d2e6e}
+.cc-ex-states{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+.cc-ex-status{display:grid;gap:4px;text-align:center;border:1px solid #e2e8f0;border-radius:12px;padding:8px 5px}
+.cc-ex-status strong{font-size:30px;font-weight:850}
+.cc-ex-status span,.cc-ex-status small{font-size:12px;color:#475569}
+.cc-ex-status.open{color:#dc2626}.cc-ex-status.progress{color:#2563eb}.cc-ex-status.closed{color:#16a34a}
+.cc-ex-progress{height:12px;border-radius:999px;overflow:hidden;display:flex;background:#eef2f7}
+.cc-ex-bar{height:100%;border:0;padding:0;cursor:pointer;transition:width .2s ease}
+.cc-ex-bar.open{background:#dc2626}.cc-ex-bar.progress{background:#2563eb}.cc-ex-bar.closed{background:#16a34a}
+.cc-ex-bubbles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.cc-ex-bubble-group{display:flex;align-items:stretch;gap:8px;padding:12px 10px;background:#fff;border:1px solid #dbe4f0;border-radius:18px;box-shadow:0 6px 15px rgba(13,46,110,.05);min-width:0}
+.cc-ex-bubble{display:grid;flex:1 1 0;justify-items:center;align-content:center;gap:4px;padding:8px 4px;background:transparent;border:0;border-radius:8px;font-weight:750;text-align:center;min-width:0;overflow-wrap:anywhere}
+.cc-ex-bubble:not(:disabled):hover{background:#f1f5f9}
+.cc-ex-bubble .ico{width:36px;height:36px;background:#eef2ff;border-radius:12px;display:grid;place-items:center;font-size:20px}
+.cc-ex-bubble strong{font-size:30px;color:#0d2e6e}.cc-ex-bubble span:last-child{font-size:12px;line-height:1.2}
+.cc-ex-bubble-atrap strong,.cc-ex-bubble-criticos strong,.cc-ex-bubble-nofunc strong{color:#dc2626}
+.cc-ex-bubble-agua strong{color:#0891b2}.cc-ex-bubble-voltaje strong{color:#7c3aed}.cc-ex-bubble-sla strong{color:#d97706}
+.cc-executive button:disabled{cursor:default}
+.cc-executive button:not(:disabled):focus-visible{outline:2px solid #1b4fd8;outline-offset:2px}
+.cc-ex-ticket-section{width:100%;min-width:0;max-width:100%;padding:12px 14px}
+#view-callcenter .cc-ex-ticket-section .cc-table-wrap{width:100%;max-width:100%;min-width:0;overflow:auto}
+#view-callcenter .cc-ex-ticket-section .cc-section-head{flex-wrap:wrap;margin-bottom:8px}
+#view-callcenter .cc-ex-ticket-section .cc-table th,#view-callcenter .cc-ex-ticket-section .cc-table td{padding-block:6px}
+.cc-ex-ticket-section .cc-link:disabled,.cc-detail-modal .cc-link:disabled{cursor:default;text-decoration:none;color:#475569}
+/* En pantallas amplias, el total y sus dos promedios comparten el renglón.
+   La tabla conserva las 18 columnas y su desplazamiento interno. */
+@media(min-width:1200px){
+  .cc-ex-main>article[data-cc-view-perm="KPI_TICKETS.VER"]{display:grid;grid-template-columns:minmax(110px,.75fr) minmax(0,2fr);align-items:center;column-gap:14px;row-gap:6px}
+  .cc-ex-main>article[data-cc-view-perm="KPI_TICKETS.VER"]>h2,.cc-ex-main>article[data-cc-view-perm="KPI_TICKETS.VER"]>.cc-ex-description{grid-column:1/-1;margin:0}
+  .cc-ex-main>article[data-cc-view-perm="KPI_TICKETS.VER"]>.cc-ex-averages{margin-top:0}
+}
+@media(max-width:1000px){.cc-ex-head{flex-direction:column}.cc-ex-head-actions{justify-content:flex-start}}
+@media(max-width:760px){#view-callcenter{padding:14px}.cc-ex-main{grid-template-columns:1fr}.cc-ex-card{padding:16px}.cc-ex-filter{grid-template-columns:1fr}.cc-ex-bubbles{grid-template-columns:1fr}.cc-ex-ticket-section{padding:10px}.cc-ex-averages strong{font-size:17px}}
+
+/* Foto 3: restauración de los cuatro indicadores operativos. */
+.cc-ex-restored{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;min-width:0}
+.cc-ex-metric{display:flex;flex-direction:column;gap:8px;min-width:0;padding:14px 12px}
+.cc-ex-metric h2{margin:0;font-size:14px;line-height:1.3}
+.cc-ex-metric-primary,.cc-ex-metric-item{font:inherit;display:grid;gap:5px;align-content:start;justify-items:start;min-width:0;min-height:0;border:0;background:transparent;color:#0d2e6e;text-align:left;padding:4px 0;overflow-wrap:anywhere}
+.cc-ex-metric-primary strong{font-size:clamp(24px,2.5vw,36px);line-height:1.15;color:#1b4fd8}
+.cc-ex-metric-pair{display:flex;gap:8px;min-width:0;align-items:stretch}
+.cc-ex-metric-pair .cc-ex-metric-item{flex:1 1 0;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:8px;min-width:0}
+.cc-ex-metric-item strong{font-size:26px;line-height:1.1}
+.cc-ex-metric-item span,.cc-ex-metric-item small,.cc-ex-metric-primary small,.cc-ex-metric-note{font-size:11px;color:#64748b;line-height:1.35}
+.cc-ex-metric button:not(:disabled){cursor:pointer}.cc-ex-metric button:not(:disabled):hover{background:#eff6ff;border-radius:10px}
+.cc-ex-metric-item.good strong,.cc-ex-metric-delta[data-tone="good"]{color:#15803d}
+.cc-ex-metric-item.bad strong,.cc-ex-metric-delta[data-tone="bad"]{color:#dc2626}
+.cc-ex-metric-item.blt strong{color:#1b4fd8}.cc-ex-metric-item.client strong{color:#0891b2}
+.cc-ex-metric-delta{font-size:12px;font-weight:800;color:#475569}
+@media(max-width:1250px){.cc-ex-restored{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.cc-ex-restored{grid-template-columns:1fr}}
+
+#view-callcenter #cc-dashboard-view[hidden],#view-callcenter [hidden]{display:none!important}
+.cc-ex-date-controls label{display:grid;gap:4px;color:#475569;font-size:11px;font-weight:750}
+.cc-ex-mtbc{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.cc-ex-mtbc-value{font-size:30px;font-weight:850;color:#1b4fd8}
+.cc-ex-mtbc-note{grid-column:1/-1;margin:0}
+.cc-ex-ticket-section .cc-section-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.cc-ex-ticket-section .cc-table-wrap,.cc-modal-table{overflow:auto;max-width:100%;min-width:0}
+.cc-modal-panel{max-width:min(1600px,96vw)}
+.cc-executive .cc-table.rd-tickets-contextual-uni,.cc-modal .cc-table.rd-tickets-contextual-uni{min-width:1450px;width:100%}
+.cc-table .rd-cell-wide{min-width:170px;white-space:normal}
+.cc-executive .cc-link:disabled,.cc-modal .cc-link:disabled{color:#475569;text-decoration:none;cursor:default}
+.cc-executive .rd-ticket-emoji-note{display:flex;gap:9px;flex-wrap:wrap;font-size:11px;color:#64748b;margin:8px 0}
+@media(max-width:1250px){.cc-ex-mtbc{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.cc-ex-mtbc{grid-template-columns:1fr}}

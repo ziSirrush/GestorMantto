@@ -297,17 +297,31 @@ function resolveDay_exp(now, requested) {
 }
 
 async function getResumenDia_exp(req, now = new Date(), options = {}) {
-  const today = resolveDay_exp(now, options.fecha);
+  const range = options.periodo || null;
+  const today = resolveDay_exp(now, range ? range.to : options.fecha);
+  const start = range ? resolveDay_exp(now, range.from) : today;
+  const rangeDays = Math.round((Date.parse(today+'T00:00:00Z')-Date.parse(start+'T00:00:00Z'))/86400000)+1;
+  if (range && (typeof range.from !== 'string' || typeof range.to !== 'string' || !range.from || !range.to || start < '1001-01-01' || rangeDays < 1)) {
+    const error = new Error('Selecciona un rango Desde–Hasta válido.');
+    error.status=400;error.code='CALLCENTER_PERIODO_INVALIDO';throw error;
+  }
   const yesterday = shiftDateKey_exp(today, -1);
+  const previousEnd = shiftDateKey_exp(start, -1);
+  const previousStart = shiftDateKey_exp(start, -rangeDays);
+  if (range && previousStart < '1000-01-01') {
+    const error=new Error('El periodo anterior queda fuera del rango de fechas admitido.');
+    error.status=400;error.code='CALLCENTER_PERIODO_INVALIDO';throw error;
+  }
+  const reference = range ? start : today;
   const tomorrow = shiftDateKey_exp(today, 1);
-  const yearStart = today.slice(0,4) + '-01-01';
-  const monthStart = today.slice(0,7) + '-01';
+  const yearStart = reference.slice(0,4) + '-01-01';
+  const monthStart = reference.slice(0,7) + '-01';
   const zoneAlias = 'z_exp_ticket';
   const selection = buildSelection_exp(req, zoneAlias);
   // La vista ejecutiva mantiene sus filas y catálogo del día seleccionado;
   // el comparativo usa el mismo universo y sólo amplía la lectura a ayer.
-  const filters = buildFilters_exp(req, (options.soloDia && !options.compararAyer ? today : yesterday) + ' 00:00:00', tomorrow + ' 00:00:00');
-  const historic = buildFilters_exp(req, yearStart + ' 00:00:00', today + ' 00:00:00');
+  const filters = buildFilters_exp(req, (range ? start : options.soloDia && !options.compararAyer ? today : yesterday) + ' 00:00:00', tomorrow + ' 00:00:00');
+  const historic = buildFilters_exp(req, yearStart + ' 00:00:00', reference + ' 00:00:00');
   const zoneJoinSql = canonicalZoneUni.ticketZoneJoinSql_uni('t', zoneAlias);
   const supervisorJoin = supervisorJoin_exp(zoneAlias);
   // No leer esta opción desde req.query: sólo el servicio oficial de Operación
@@ -329,8 +343,8 @@ async function getResumenDia_exp(req, now = new Date(), options = {}) {
   const portafolioScope = informationRecordScope.buildPortafolioScopeSql_gnral(req, 'p');
   const zoneScope = informationRecordScope.buildZoneIdScopeSql_gnral(req, 'z.id_zona');
 
-  // Sólo dos días de filas, dentro del alcance autorizado. La selección se
-  // calcula con SQL para usar la misma colación que los agregados históricos.
+  // Resumen: uno o dos días. Call Center: sólo el rango elegido.
+  // La selección usa la misma colación SQL que los agregados históricos.
   const ticketsSql = `
     SELECT t.id,t.ticket,t.folio,t.estado_ticket,t.estado,t.proyecto,
       t.zona AS zona_legacy,${zoneAlias}.zona AS zona,
@@ -348,6 +362,7 @@ async function getResumenDia_exp(req, now = new Date(), options = {}) {
     ${supervisorJoin}
     WHERE ${filters.where}
     ORDER BY t.fecha_reporte DESC, t.id DESC
+    ${range ? 'LIMIT 50001' : ''}
   `;
 
   // El histórico no viaja al cliente: se devuelven únicamente dos conteos.
@@ -373,34 +388,55 @@ async function getResumenDia_exp(req, now = new Date(), options = {}) {
     SELECT NULL AS estado, TRIM(z.zona) AS zona, NULL AS supervisor
     FROM z_op z WHERE z.estado = 1 AND (${zoneScope.sql})
   `;
-  const [ticketsResult, catalogResult, averagesResult] = await Promise.all([
+  // En el modo por rango sólo se lee un agregado del periodo anterior.
+  // La definición es la misma del Resumen del Día: equipo único con ticket
+  // cuyo estado registrado no es Cerrado, no una reconstrucción de su estado pasado.
+  const previousScope = range ? buildFilters_exp(req, previousStart+' 00:00:00', start+' 00:00:00') : null;
+  const previousSql = range ? `
+    SELECT COUNT(DISTINCT CAST(NULLIF(TRIM(t.codigo_equipo),'') AS BINARY)) AS equipos_parados
+    FROM tickets t
+    ${zoneJoinSql}
+    ${selection.selected.supervisor ? supervisorJoin : ''}
+    WHERE ${previousScope.where} AND (${selection.sql})
+      AND LOWER(COALESCE(t.estado_ticket,'')) NOT LIKE '%cerr%'
+  ` : null;
+  const [ticketsResult, catalogResult, averagesResult, previousResult] = await Promise.all([
     repository.query(ticketsSql, [...selection.params, ...filters.params]),
     repository.query(filterCatalogSql, [...portafolioScope.params, ...zoneScope.params]),
-    repository.query(averagesSql, [monthStart + ' 00:00:00', ...historic.params, ...selection.params])
+    repository.query(averagesSql, [monthStart + ' 00:00:00', ...historic.params, ...selection.params]),
+    ...(range ? [repository.query(previousSql, [...previousScope.params,...selection.params])] : [])
   ]);
 
   const rows = ticketsResult[0] || [];
-  const allToday = rows.filter(row => row.fecha_reporte_fecha === today);
-  const allYesterday = rows.filter(row => row.fecha_reporte_fecha === yesterday);
+  if (range && rows.length > 50000) {
+    const error=new Error('El periodo supera 50,000 tickets. Reduce el rango de fechas.');
+    error.status=413;error.code='CALLCENTER_PERIODO_LIMITE';throw error;
+  }
+  const allToday = range ? rows : rows.filter(row => row.fecha_reporte_fecha === today);
+  const allYesterday = range ? [] : rows.filter(row => row.fecha_reporte_fecha === yesterday);
   const todayRows = allToday.filter(row => Number(row.selected_filter) === 1);
   const yesterdayRows = allYesterday.filter(row => Number(row.selected_filter) === 1);
   const todaySummary = buildSummary_exp(todayRows);
-  const yesterdaySummary = buildSummary_exp(yesterdayRows);
+  const priorCount=range?Number(previousResult?.[0]?.[0]?.equipos_parados):null;
+  if(range&&(previousResult?.[0]?.[0]?.equipos_parados==null||!Number.isSafeInteger(priorCount)||priorCount<0)){
+    const error=new Error('No se pudo verificar el comparativo del periodo anterior.');error.status=503;error.code='CALLCENTER_COMPARATIVO_INCOMPLETO';throw error;
+  }
+  const yesterdaySummary = range ? {equipos_parados:priorCount} : buildSummary_exp(yesterdayRows);
   const zonas = informationRecordScope.zoneCodes_gnral(req);
 
   return {
     ok: true,
     source: 'aiven',
     timezone: TIME_ZONE_EXP,
-    period: { today, yesterday, operational_today: dateKeyInTimeZone_exp(now) },
+    period: range ? {from:start,to:today,dias:rangeDays,previous_from:previousStart,previous_to:previousEnd,operational_today:dateKeyInTimeZone_exp(now)} : { today, yesterday, operational_today: dateKeyInTimeZone_exp(now) },
     selected_filters: selection.selected,
     alcance: { zona_ids: informationRecordScope.zoneIds_gnral(req), zonas },
     filters: filterOptions_exp(catalogResult[0] || [], allToday, options.soloDia ? [] : allYesterday, selection.selected),
     today: todaySummary,
     yesterday: yesterdaySummary,
     tickets: todayRows.map(mapTicket_exp),
-    promedios: averagePeriods_exp(today, (averagesResult[0] || [])[0] || {}),
-    comparisons: {
+    promedios: averagePeriods_exp(reference, (averagesResult[0] || [])[0] || {}),
+    comparisons: range ? {equipos_parados:todaySummary.equipos_parados-yesterdaySummary.equipos_parados} : {
       tickets: todaySummary.total - yesterdaySummary.total,
       equipos_parados: todaySummary.equipos_parados - yesterdaySummary.equipos_parados,
       no_funcionando: todaySummary.cierre_dia.no_funcionando - yesterdaySummary.cierre_dia.no_funcionando
@@ -409,8 +445,14 @@ async function getResumenDia_exp(req, now = new Date(), options = {}) {
   };
 }
 
+async function getResumenPeriodo_exp(req, now = new Date()) {
+  const query=req.query||{};
+  return getResumenDia_exp(req,now,{periodo:{from:query.from,to:query.to},soloDia:true});
+}
+
 module.exports = {
   getResumenDia_exp,
+  getResumenPeriodo_exp,
   _test: {
     buildSummary_exp,
     dateKeyInTimeZone_exp,

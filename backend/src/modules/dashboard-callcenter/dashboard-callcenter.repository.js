@@ -276,8 +276,8 @@ async function getCallCenterU365Proyectos(req) {
     'SUM(COALESCE(ta.sin_responsabilidad_365,0)) AS sin_responsabilidad_365,',
     'SUM(COALESCE(ta.fallas_blt_anio,0)) AS fallas_blt_anio,',
     'ROUND(SUM(COALESCE(ta.llamadas_365,0))/NULLIF(COUNT(*),0),3) AS promedio_llamadas_por_equipo,',
-    'CASE WHEN SUM(COALESCE(ta.fallas_blt_anio,0))=0 THEN NULL ELSE ROUND(((DATEDIFF(' + today + ', MAKEDATE(YEAR(' + today + '),1))+1)*COUNT(*))/NULLIF(SUM(COALESCE(ta.fallas_blt_anio,0)),0),3) END AS mtbc_anio,',
-    'CASE WHEN SUM(COALESCE(ta.fallas_blt_365,0))=0 THEN NULL ELSE ROUND((365*COUNT(*))/NULLIF(SUM(COALESCE(ta.fallas_blt_365,0)),0),3) END AS mtbc_365,',
+    'CASE WHEN SUM(COALESCE(ta.fallas_blt_anio,0))=0 THEN NULL ELSE ROUND(((DATEDIFF(' + today + ', MAKEDATE(YEAR(' + today + '),1))+1)*SUM(CASE WHEN COALESCE(ta.fallas_blt_anio,0)>0 THEN 1 ELSE 0 END))/NULLIF(SUM(COALESCE(ta.fallas_blt_anio,0)),0),3) END AS mtbc_anio,',
+    'CASE WHEN SUM(COALESCE(ta.fallas_blt_365,0))=0 THEN NULL ELSE ROUND((365*SUM(CASE WHEN COALESCE(ta.fallas_blt_365,0)>0 THEN 1 ELSE 0 END))/NULLIF(SUM(COALESCE(ta.fallas_blt_365,0)),0),3) END AS mtbc_365,',
     'SUM(CASE WHEN COALESCE(ta.fallas_blt_periodo_critico,0) >= ? THEN 1 ELSE 0 END) AS equipos_criticos,',
     'MAX(ta.ultima_llamada_365) AS ultima_llamada_365,',
     'MAX(ta.ultima_falla_blt_365) AS ultima_falla_blt_365',
@@ -303,7 +303,7 @@ async function getCallCenterU365Proyectos(req) {
   };
 }
 
-async function getSnapshotAnalytics(req, portafolioScope) {
+async function getSnapshotAnalytics(req, portafolioScope, options = {}) {
   const criteria = getCriticidadCriteria(req);
   const scope = portafolioScope || buildPortafolioScopeSql_gnral(req, 'p');
   const today = sqlMexicoCityToday();
@@ -313,6 +313,7 @@ async function getSnapshotAnalytics(req, portafolioScope) {
     'MAX(p.proyecto) AS proyecto,',
     'MAX(z_cc.zona) AS zona,',
     'MAX(p.zona_id) AS zona_id_oficial,',
+    ...(options.includeFilters ? ['MAX(p.estado) AS estado,','MAX(p.supervisor_zona) AS supervisor,'] : []),
     "SUM(CASE WHEN t.fecha_reporte >= MAKEDATE(YEAR(" + today + "),1) AND t.fecha_reporte < DATE_ADD(" + today + ", INTERVAL 1 DAY) AND UPPER(COALESCE(t.responsabilidad,'')) LIKE '%BLT%' THEN 1 ELSE 0 END) AS fallas_blt_anio,",
     "SUM(CASE WHEN t.fecha_reporte >= DATE_SUB(" + today + ", INTERVAL 364 DAY) AND t.fecha_reporte < DATE_ADD(" + today + ", INTERVAL 1 DAY) AND UPPER(COALESCE(t.responsabilidad,'')) LIKE '%BLT%' THEN 1 ELSE 0 END) AS fallas_blt_365,",
     "SUM(CASE WHEN t.fecha_reporte >= DATE_SUB(" + today + ", INTERVAL ? DAY) AND t.fecha_reporte < DATE_ADD(" + today + ", INTERVAL 1 DAY) AND UPPER(COALESCE(t.responsabilidad,'')) LIKE '%BLT%' THEN 1 ELSE 0 END) AS fallas_blt_periodo_critico,",
