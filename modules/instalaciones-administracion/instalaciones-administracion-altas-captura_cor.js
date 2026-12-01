@@ -231,6 +231,7 @@
     let host=null, observer=null, context=null, contract=null, catalogs=null, prefillValues=null;
     let rows=[], seq=0, current=null, visible=false, beforeVisibility=new Map(), error='';
     let saving=false, uncertain=false;
+    let leavePending=false, cancelLeavePrompt=null, leaveGuardRegistered=false;
     let requestSerial=0, boundHost=null;
     let editorRequest=0;
     let draftTimer=null,draftEpoch=0,draftLoadedIdentity=null,draftWrite=Promise.resolve(),unregisterUpdateHook=null;
@@ -325,7 +326,71 @@
       }
     }
 
+    function hasPendingLeave(){
+      if(draftHasContent())return true;
+      if(!current)return false;
+      const input=host?.querySelector('[data-iadm-altas-row="'+current.id+'"] [data-iadm-altas-editor-field="'+current.field+'"]');
+      return Boolean(input&&trimmed(input.value)!==trimmed(rowById(current.id)?.values[current.field]));
+    }
+    function showLeaveWarning(){
+      const title='Cambios sin guardar';
+      const message='Aunque el sistema conserva un borrador local, abandonar esta pantalla sin guardar puede ocasionar la pérdida de los datos capturados.';
+      const uncertainMessage=uncertain?' El envío anterior tiene resultado incierto. Verifica los equipos en Aiven antes de reintentar.':'';
+      const fallback=()=>env.confirm(title+'\n\n'+message+uncertainMessage+'\n\n¿Deseas salir sin guardar?');
+      const dialog=document.createElement('dialog');
+      if(typeof dialog.showModal!=='function')return Promise.resolve(fallback());
+      dialog.className='iadm-cor-altas-leave-dialog';
+      dialog.setAttribute('aria-labelledby','iadm-cor-altas-leave-title');
+      dialog.setAttribute('aria-describedby','iadm-cor-altas-leave-message');
+      dialog.innerHTML='<h2 id="iadm-cor-altas-leave-title">'+title+'</h2>'+
+        '<p>Tienes información pendiente de guardar.</p>'+
+        '<p id="iadm-cor-altas-leave-message">'+message+uncertainMessage+'</p>'+
+        '<p>¿Deseas continuar sin guardar?</p>'+
+        '<div class="iadm-cor-altas-leave-actions">'+
+        '<button type="button" data-leave-stay autofocus>Permanecer aquí</button>'+
+        '<button type="button" data-leave-exit>Salir sin guardar</button></div>';
+      return new Promise(resolve=>{
+        let finished=false;
+        const finish=accepted=>{
+          if(finished)return;
+          finished=true;cancelLeavePrompt=null;
+          if(dialog.open)dialog.close();
+          dialog.remove();resolve(accepted);
+        };
+        cancelLeavePrompt=()=>finish(false);
+        dialog.querySelector('[data-leave-stay]').addEventListener('click',()=>finish(false));
+        dialog.querySelector('[data-leave-exit]').addEventListener('click',()=>finish(true));
+        dialog.addEventListener('cancel',event=>{event.preventDefault();finish(false);});
+        dialog.addEventListener('close',()=>finish(false));
+        document.body.appendChild(dialog);
+        try{dialog.showModal();}
+        catch(_error){finish(fallback());}
+      });
+    }
+    async function confirmLeave(){
+      if(!visible)return true;
+      if(saving||leavePending)return false;
+      if(!hasPendingLeave())return close(false);
+      leavePending=true;
+      const identity=authIdentity(),epoch=draftEpoch;
+      try{
+        if(!await showLeaveWarning()||epoch!==draftEpoch||identity!==authIdentity()||!visible||saving)return false;
+        // Reutilizar el guardado local inmediato existente: sin POST ni borrado.
+        if(current&&!uncertain)commitCurrent();
+        try{await persistDraftImmediately();}
+        catch(e){console.warn('[Instalaciones Altas] No se pudo confirmar el borrador al salir.',e);}
+        if(epoch!==draftEpoch||identity!==authIdentity()||!visible||saving)return false;
+        return close(true);
+      }finally{leavePending=false;}
+    }
+    function registerLeaveProtection(){
+      if(leaveGuardRegistered||typeof env.ManttoRouter?.registerBeforeLeave!=='function')return;
+      env.ManttoRouter.registerBeforeLeave('instalaciones-administracion',confirmLeave);
+      leaveGuardRegistered=true;
+    }
+
     function clearSensitive() {
+      cancelLeavePrompt?.();
       ++requestSerial;++draftEpoch;++editorRequest;
       if(draftTimer){env.clearTimeout(draftTimer);draftTimer=null;}
       context=null;contract=null;catalogs=null;prefillValues=null;rows=[];seq=0;current=null;error='';draftLoadedIdentity=null;
@@ -431,17 +496,14 @@
       current=null;error='';render();
       return true;
     }
-    function close(confirmDiscard=true) {
+    function close(keepDraft=false) {
       if(saving)return false;
       if(!visible)return true;
-      if(confirmDiscard && (uncertain||rows.some(row=>Object.keys(row.values).length>0)) &&
-          !env.confirm(uncertain ?
-            'El envio anterior tiene resultado INCIERTO. Para evitar duplicados, primero comprueba los equipos en Aiven. ¿Salir SIN reintentar?' :
-            '¿Cancelar y eliminar el borrador local de equipos nuevos?'))return false;
       visible=false;current=null;
       const panel=node('iadm-cor-altas-panel');if(panel)panel.hidden=true;
       for(const [id,wasHidden] of beforeVisibility){const n=node(id);if(n)n.hidden=wasHidden;}
-      beforeVisibility.clear();rows=[];seq=0;error='';uncertain=false;prefillValues=null;
+      beforeVisibility.clear();error='';
+      if(!keepDraft){rows=[];seq=0;uncertain=false;prefillValues=null;}
       const table=node('iadm-cor-altas-table');if(table)table.replaceChildren();
       return true;
     }
@@ -664,7 +726,7 @@
       if(target.closest('#iadm-cor-altas-save')){event.preventDefault();void saveBatch();return;}
       if(saving){event.preventDefault();return;}
       if(target.closest('#iadm-cor-altas-back, #iadm-cor-altas-cancel')){
-        event.preventDefault();current=null;if(close())void discardPersistedDraft();return;}
+        event.preventDefault();void confirmLeave();return;}
       if(uncertain){event.preventDefault();return;}
       if(target.closest('#iadm-cor-altas-add')){event.preventDefault();if(current&&!commitCurrent())return;
         if(rows.length<MAX){rows.push(createRow(++seq,prefillValues));scheduleDraftPersist();render();}return;}
@@ -733,6 +795,7 @@
 
     function watch() {
       registerUpdateProtection();
+      registerLeaveProtection();
       const element=document.getElementById('view-instalaciones-administracion');
       if (!element)return;
       if(host!==element) {

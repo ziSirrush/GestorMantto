@@ -133,7 +133,7 @@ test('Captura solo envia POST cuando el usuario confirma, sin storage ni PATCH',
   assert.match(src,/getAltaContext/);
   assert.match(src,/id="iadm-cor-altas-cancel"[^>]*[\s\S]*?>Cancelar<\/button>/);
   assert.match(src,/id="iadm-cor-altas-clear"[^>]*>Eliminar borrador<\/button>/);
-  assert.match(src,/Cancelar y eliminar el borrador/);
+  assert.match(src,/Cambios sin guardar/);
   assert.match(src,/Guardar lote/);
   assert.ok(fs.existsSync(cssPath));
 });
@@ -141,4 +141,20 @@ test('No hay persistencia de un equipo sin confirmar el lote',()=>{
   const x=createRow(1);
   assert.equal(Object.getPrototypeOf(x.values),null);
   assert.deepEqual(Object.keys(x.values),[]);
+});
+
+test('Salir de altas advierte, protege el borrador y mantiene la eliminacion explicita separada',()=>{
+  const src=fs.readFileSync(modulePath,'utf8');
+  assert.match(src,/Permanecer aquí/);
+  assert.match(src,/Salir sin guardar/);
+  assert.match(src,/registerBeforeLeave\('instalaciones-administracion',confirmLeave\)/);
+  const leave=src.slice(src.indexOf('async function confirmLeave()'),src.indexOf('function registerLeaveProtection()'));
+  assert.match(leave,/if\(!hasPendingLeave\(\)\)return close\(false\)/);
+  assert.match(leave,/if\(!await showLeaveWarning\(\)/);
+  assert.match(leave,/await persistDraftImmediately\(\)/);
+  assert.match(leave,/return close\(true\)/);
+  assert.doesNotMatch(leave,/discardPersistedDraft|saveBatch|method:'POST'/);
+  assert.match(src,/iadm-cor-altas-back, #iadm-cor-altas-cancel'[\s\S]{0,120}void confirmLeave\(\)/);
+  assert.match(src,/iadm-cor-altas-clear'[\s\S]{0,180}discardPersistedDraft\(\)/);
+  assert.match(src,/if\(!keepDraft\)\{rows=\[\];seq=0;/);
 });

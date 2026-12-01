@@ -55,7 +55,8 @@ function createHarness(shared = {}) {
       window.location.hash = hash;
     },
     back() { if(browser.index > 0) navigate(browser.index - 1); },
-    forward() { if(browser.index < browser.entries.length - 1) navigate(browser.index + 1); }
+    forward() { if(browser.index < browser.entries.length - 1) navigate(browser.index + 1); },
+    go(delta) { const index=browser.index+delta; if(index>=0&&index<browser.entries.length) navigate(index); }
   };
   vm.runInNewContext(routerSource, {
     window, document, console,
@@ -350,4 +351,67 @@ test('rutas Experimental retiradas vuelven a Inicio sin cargar un módulo ni con
     assert.equal(h.window.ManttoRouter.getCurrent().payload,null);
     assert.equal(h.window.history.state.route,'home');
   }
+});
+
+test('proteccion de salida cancela Go y Back sin alterar ruta, URL ni pila', async () => {
+  const h=createHarness();
+  await h.window.ManttoRouter.go('home',null,{replace:true});
+  await h.window.ManttoRouter.go('instalaciones-administracion');
+  let calls=0,allow=false;
+  h.window.ManttoRouter.registerBeforeLeave('instalaciones-administracion',async()=>{calls++;return allow;});
+  const index=h.browser.index;
+  assert.equal(await h.window.ManttoRouter.go('tickets'),false);
+  assert.equal(await h.window.ManttoRouter.back(),false);
+  assert.equal(route(h),'instalaciones-administracion');
+  assert.equal(h.browser.index,index);
+  assert.deepEqual(stack(h),['home']);
+  allow=true;
+  assert.equal(await h.window.ManttoRouter.back(),true);
+  assert.equal(route(h),'home');
+  assert.equal(calls,3);
+});
+
+test('proteccion de salida restaura Back y Forward del navegador al rechazar', async () => {
+  const h=createHarness();
+  await h.window.ManttoRouter.go('home',null,{replace:true});
+  await h.window.ManttoRouter.go('instalaciones-administracion');
+  await h.window.ManttoRouter.go('tickets');
+  h.window.history.back();await settle();
+  let allow=false,calls=0;
+  h.window.ManttoRouter.registerBeforeLeave('instalaciones-administracion',async()=>{calls++;return allow;});
+  h.window.history.forward();await settle();
+  assert.equal(route(h),'instalaciones-administracion');
+  assert.equal(h.browser.index,1,'Forward cancelado');
+  h.window.history.back();await settle();
+  assert.equal(route(h),'instalaciones-administracion');
+  assert.equal(h.browser.index,1,'Back cancelado');
+  assert.equal(calls,2);
+  allow=true;
+  h.window.history.forward();await settle();
+  assert.equal(route(h),'tickets');
+  assert.equal(h.browser.index,2);
+  assert.equal(calls,3);
+});
+
+test('proteccion de salida mantiene ruta y pila ante entrada sin estado del navegador',async()=>{
+  const h=createHarness();
+  await h.window.ManttoRouter.go('instalaciones-administracion');
+  h.window.ManttoRouter.registerBeforeLeave('instalaciones-administracion',()=>false);
+  h.window.history.back();await settle();
+  assert.equal(route(h),'instalaciones-administracion');
+  assert.equal(h.window.location.hash,'#/instalaciones-administracion');
+  assert.deepEqual(stack(h),['home']);
+});
+
+test('la proteccion no intercepta otra ruta ni el reset de sesion',async()=>{
+  const h=createHarness();
+  let calls=0;
+  h.window.ManttoRouter.registerBeforeLeave('instalaciones-administracion',()=>{calls++;return false;});
+  await h.window.ManttoRouter.go('tickets');
+  await h.window.ManttoRouter.go('instalaciones-administracion');
+  await h.window.ManttoRouter.go('instalaciones-administracion');
+  assert.equal(calls,0);
+  await h.window.ManttoRouter.reset();
+  assert.equal(route(h),'home');
+  assert.equal(calls,0);
 });

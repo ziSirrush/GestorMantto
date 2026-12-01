@@ -100,6 +100,8 @@
   let navigationDepth = 0;
   let navigationEpoch = 0;
   let pendingAppBack = null;
+  const beforeLeaveGuards = new Map();
+  let restoringCancelledPopstate = null;
   let initialRouteRestored = false;
   let navigationSequence = 0;
   const NAV_CURRENT_KEY = 'mantto:navigation:current';
@@ -1334,6 +1336,21 @@
     return showPlaceholder(route, payload);
   }
 
+  // Proteccion opt-in para formularios; las demas rutas conservan su flujo.
+  function checkBeforeLeave(route,payload){
+    if(currentRoute === route && payloadKey(currentPayload) === payloadKey(payload)) return true;
+    const guard=beforeLeaveGuards.get(currentRoute);
+    if(!guard) return true;
+    try{
+      const result=guard({route:route,payload:payload || null});
+      return result===true ? true : Promise.resolve(result).then(value=>value===true,error=>{
+        console.error('[Router] No fue posible proteger la salida:',error);return false;
+      });
+    }catch(error){
+      console.error('[Router] No fue posible proteger la salida:',error);return false;
+    }
+  }
+
   async function internalGo(route, payload, opts){
     const options = opts || {};
     const navigationType = options.navigationType || 'forward';
@@ -1341,6 +1358,10 @@
     const nextRoute = canonicalRoute(destination.route);
     const nextPayload = destination.payload || null;
     const same = currentRoute === nextRoute && payloadKey(currentPayload) === payloadKey(nextPayload);
+    if(!same && !options.skipLeaveGuard){
+      const decision=checkBeforeLeave(nextRoute,nextPayload);
+      if(decision!==true && !await decision) return false;
+    }
     const sequence = ++navigationSequence;
 
     if(!options.replace && !options.skipHistory && currentRoute && !same){
@@ -1409,6 +1430,12 @@
   }
 
   window.addEventListener('popstate', function(ev){
+    if(restoringCancelledPopstate){
+      const restore=restoringCancelledPopstate;restoringCancelledPopstate=null;
+      if(ev.state?.mantto && Number(ev.state.manttoEpoch||0)===restore.epoch &&
+          Number(ev.state.manttoDepth)===restore.depth && canonicalRoute(ev.state.route)===restore.route &&
+          payloadKey(ev.state.payload||null)===restore.payload) return;
+    }
     const appBack = pendingAppBack;
     if(appBack){
       pendingAppBack = null;
@@ -1422,11 +1449,32 @@
           return internalBack(Object.assign({},appBack.options || {},{fromBrowser:false}));
         }
         let state = ev.state;
+        const sameEpoch=state && state.mantto && Number(state.manttoEpoch || 0) === navigationEpoch;
+        const target=state && state.mantto
+          ? (sameEpoch ? directDetailDestination(state.route,state.payload || null) : {route:'home',payload:null})
+          : (parseHashRoute() || {route:'home',payload:null});
+        const beforeSequence=navigationSequence;
+        const decision=checkBeforeLeave(canonicalRoute(target.route),target.payload || null);
+        if(decision!==true){
+          const allowed=await decision;
+          if(beforeSequence!==navigationSequence)return false;
+          if(!allowed){
+            // Restaurar la entrada del navegador sin modificar la pila interna.
+            const depth=sameEpoch ? Number(state.manttoDepth) : NaN;
+            const delta=navigationDepth-depth;
+            if(Number.isInteger(depth) && delta && typeof window.history?.go==='function'){
+              restoringCancelledPopstate={epoch:navigationEpoch,depth:navigationDepth,route:currentRoute,payload:payloadKey(currentPayload)};
+              try{window.history.go(delta);}
+              catch(error){restoringCancelledPopstate=null;syncBrowserHistory(currentRoute,currentPayload,true,0);}
+            }else syncBrowserHistory(currentRoute,currentPayload,true,0);
+            return false;
+          }
+        }
         if(state && state.mantto){
           if(Number(state.manttoEpoch || 0) !== navigationEpoch){
             historyStack.length = 0;
             navigationDepth = 0;
-            return internalGo('home',null,{replace:true,skipHistory:true,navigationType:'back'});
+            return internalGo('home',null,{replace:true,skipHistory:true,navigationType:'back',skipLeaveGuard:true});
           }
           const sequence = ++navigationSequence;
           if(Array.isArray(state.manttoHistory)) restoreHistoryStack(state.manttoHistory);
@@ -1455,7 +1503,7 @@
           historyStack.length = 0;
           navigationDepth = 0;
           const target = parseHashRoute() || {route:'home',payload:null};
-          await internalGo(target.route,target.payload,{replace:true,skipHistory:true,navigationType:'back'});
+          await internalGo(target.route,target.payload,{replace:true,skipHistory:true,navigationType:'back',skipLeaveGuard:true});
         }
     })().then(function(result){ if(appBack) appBack.resolve(result !== false); },function(error){
       console.error('[Router] No fue posible completar Back:',error);
@@ -1464,6 +1512,21 @@
   });
 
   function requestBack(options){
+    if(pendingAppBack) return pendingAppBack.promise;
+    const previous=historyStack[historyStack.length-1];
+    const fallback=options && options.fallbackRoute
+      ? {route:options.fallbackRoute,payload:options.fallbackPayload || null}
+      : defaultBackTarget(currentRoute,currentPayload);
+    const target=previous || (navigationDepth===0 && fallback) || {route:'home',payload:null};
+    const destination=directDetailDestination(target.route,target.payload || null);
+    const nextPayload=previous && options && Object.prototype.hasOwnProperty.call(options,'payload')
+      ? (options.payload || null) : (destination.payload || null);
+    const decision=checkBeforeLeave(canonicalRoute(destination.route),nextPayload);
+    if(decision!==true) return Promise.resolve(decision).then(ok=>ok ? requestBackConfirmed(options) : false);
+    return requestBackConfirmed(options);
+  }
+
+  function requestBackConfirmed(options){
     if(pendingAppBack) return pendingAppBack.promise;
     const state = window.history && window.history.state;
     const browserEntryMatches = state && state.mantto &&
@@ -1497,7 +1560,7 @@
     if(navigationDepth === 0 && fallback){
       historyStack.length = 0;
       return internalGo(fallback.route,fallback.payload || null,{
-        replace:true,skipHistory:true,navigationType:'back'
+        replace:true,skipHistory:true,navigationType:'back',skipLeaveGuard:true
       });
     }
     return internalBack(options || {});
@@ -1565,6 +1628,10 @@
       const destination = normalizeOpenTarget(target);
       this.go(destination.route, destination.payload);
     },
+    registerBeforeLeave(route,guard){
+      if(typeof guard!=='function') return;
+      beforeLeaveGuards.set(canonicalRoute(route),guard);
+    },
     getHistory(){ return historyStack.slice(); },
     getCurrent(){ return { route: currentRoute, payload: currentPayload }; },
     reset(){
@@ -1572,7 +1639,7 @@
       navigationDepth = 0;
       navigationEpoch += 1;
       writeSession(NAV_EPOCH_KEY,navigationEpoch);
-      return internalGo('home', null, {replace:true,navigationType:'open',skipHistory:true});
+      return internalGo('home', null, {replace:true,navigationType:'open',skipHistory:true,skipLeaveGuard:true});
     }
   };
 
