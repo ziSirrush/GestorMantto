@@ -235,13 +235,19 @@ test('factura adicional sin pagos genera el renglon sin aumentar el saldo contra
   assert.equal(d.estado_cuenta[1].es_pagado,false);
   assert.equal(summary(d,'USD').pendiente,20);
 });
-test('varios pagos y folios duplicados de la misma factura no crean parciales extras',async()=>{
+test('varios pagos de una factura crean parciales por movimiento, no por folios duplicados',async()=>{
   const d=await detail(invoiceFixture({multiplePayments:true,duplicate:true}));
-  assert.equal(d.estado_cuenta.length,2);
-  assert.equal(d.estado_cuenta[0].pago_contabilizado,10);
-  assert.deepEqual(Array.from(d.estado_cuenta[0].fechas_pago),['2026-01-15','2026-01-16']);
+  assert.equal(d.estado_cuenta.length,3);
+  assert.deepEqual(Array.from(d.estado_cuenta,r=>r.factura),['1234','1234','2345']);
+  assert.deepEqual(Array.from(d.estado_cuenta,r=>r.pago_contabilizado),[4,6,20]);
+  assert.deepEqual(Array.from(d.estado_cuenta,r=>r.pendiente_calculado),[26,20,0]);
+  assert.deepEqual(Array.from(d.estado_cuenta,r=>r.fecha_pago),['2026-01-15','2026-01-16','2026-02-15']);
+  assert.equal(d.estado_cuenta[1].id_renglon_estado_cuenta,'pago:102');
+  assert.equal(d.estado_cuenta[1].es_parcial_por_pago,true);
   assert.equal(d.facturas.length,2);
+  assert.equal(summary(d,'USD').total,30);
   assert.equal(summary(d,'USD').cobrado,30);
+  assert.equal(summary(d,'USD').pendiente,0);
 });
 test('tercera factura respeta el orden estable de registro y saldo progresivo',async()=>{
   const d=await detail(invoiceFixture({paidSecond:10,third:true}));
@@ -298,5 +304,107 @@ test('resumen frontend coincide con los importes y saldos de la API para parcial
   const number=v=>v===null||v===undefined||v===''?null:Number.isFinite(Number(v))?Number(v):null;
   const engine=new Function('number_cor',frontSource.slice(frontSource.indexOf('  const DAY_MS_COR ='),frontSource.indexOf('  function renderSummaryMini_cor'))+'\nreturn {applyFuenteRules_cor,buildFrontendSummary_cor};')(number);
   const ui=engine.buildFrontendSummary_cor(engine.applyFuenteRules_cor(d,new Date('2026-12-01T12:00:00Z')))[0];
+  for(const field of ['total','subtotal','iva','cobrado','pendiente','pagados','no_pagados','porcentaje_cobrado_calculado'])assert.equal(ui[field],summary(d,'USD')[field]);
+});
+
+
+function sameInvoiceCase({reverseId=null,secondInvoice=false,unpaidSecond=false,unsorted=false,inconsistent=false,missingDates=false}={}){
+  const fact={...invoices[0],id_factura_cor:11,id_fuente_cor:1,hito_condicion:'Anticipo',factura:'CFV-9415',total:'9938.88',subtotal:'8568.00',iva:'1370.88'};
+  const source=[
+    {...sourceRows[0],id_fuente_cor:1,condicion:'Anticipo',porcentaje:0.5,total:9938.88,subtotal:8568,iva:1370.88},
+    {...sourceRows[1],id_fuente_cor:2,condicion:'Termino de fabricacion',porcentaje:0.5,total:9938.88,subtotal:8568,iva:1370.88}
+  ];
+  const dates=['2026-11-17','2026-11-18','2026-11-30'];
+  const moves=['524.20','9156.61','258.06'].map((amount,i)=>({
+    ...movements[0],id_rel_pago:101+i,id_factura_cor:11,importe_aplicado:amount,
+    estatus_pago:'Parcial',factura:fact.factura,fecha_pago:missingDates&&i===2?null:dates[i]
+  }));
+  if(reverseId!==null){
+    const original=moves.find(r=>r.id_rel_pago===reverseId);
+    moves.push({...original,id_rel_pago:200,id_rel_pago_origen:original.id_rel_pago,
+      importe_aplicado:String(-Number(original.importe_aplicado)),estatus_pago:'Devuelto',fecha_pago:'2026-12-01'});
+  }
+  if(inconsistent){
+    moves.push({...moves[0],id_rel_pago:201,id_rel_pago_origen:999,importe_aplicado:'-0.01',estatus_pago:'Devuelto'});
+  }
+  const facts=[fact];
+  if(secondInvoice){
+    facts.push({...fact,id_factura_cor:12,factura:'CFV-9420',total:'1000.00'});
+    if(!unpaidSecond){
+      moves.push({...moves[0],id_rel_pago:301,id_factura_cor:12,factura:'CFV-9420',importe_aplicado:'100.00',fecha_pago:'2026-12-01'});
+      moves.push({...moves[0],id_rel_pago:302,id_factura_cor:12,factura:'CFV-9420',importe_aplicado:'200.00',fecha_pago:'2026-12-01'});
+    }
+  }
+  return fixture({facts,source,moves:unsorted?[...moves].reverse():moves});
+}
+test('caso CFV-9415: tres pagos de una factura y diferencia real de un centavo',async()=>{
+  const f=sameInvoiceCase({unsorted:true}),d=await detail(f);
+  assert.deepEqual(Array.from(d.estado_cuenta,r=>r.condicion),['Anticipo','Parcial Anticipo','Parcial Anticipo (2)','Termino de fabricacion']);
+  assert.deepEqual(Array.from(d.estado_cuenta,r=>r.factura),['CFV-9415','CFV-9415','CFV-9415',null]);
+  assert.deepEqual(Array.from(d.estado_cuenta,r=>r.pago_contabilizado),[524.2,9156.61,258.06,0]);
+  assert.deepEqual(Array.from(d.estado_cuenta,r=>r.pendiente_calculado),[9414.68,258.07,0.01,9938.88]);
+  assert.deepEqual(Array.from(d.estado_cuenta,r=>r.pendiente_contabilizado??r.pendiente_calculado),[0,0,0.01,9938.88]);
+  assert.deepEqual(Array.from(d.estado_cuenta.slice(0,3),r=>r.fecha_pago),['2026-11-17','2026-11-18','2026-11-30']);
+  assert.equal(d.estado_cuenta[0].pago_consolidado_anticipo,9938.87);
+  assert.equal(d.estado_cuenta[0].saldo_final_hito,0.01);
+  assert.equal(summary(d,'USD').subtotal,17136);
+  assert.equal(summary(d,'USD').iva,2741.76);
+  assert.equal(summary(d,'USD').total,19877.76);
+  assert.equal(summary(d,'USD').cobrado,9938.87);
+  assert.equal(summary(d,'USD').pendiente,9938.89);
+  assert.equal(d.facturas.length,1);
+  assert.equal(invoice(d,11).saldo,0.01);
+  assert.equal(d.facturacion_catalogo.hitos.length,2);
+  assert.equal(d.pagos_manuales.movimientos.length,3);
+  const form=await f.api.formularioEstadoCuenta_cor('QA-PROY',scope);
+  assert.equal(form.hitos.length,2);
+  assert.equal(form.hitos[0].pago_contabilizado,9938.87);
+});
+test('misma factura y segunda factura con varios pagos simultaneamente',async()=>{
+  const d=await detail(sameInvoiceCase({secondInvoice:true,unsorted:true}));
+  assert.deepEqual(Array.from(d.estado_cuenta.slice(0,5),r=>r.factura),['CFV-9415','CFV-9415','CFV-9415','CFV-9420','CFV-9420']);
+  assert.deepEqual(Array.from(d.estado_cuenta.slice(0,5),r=>r.pago_contabilizado),[524.2,9156.61,258.06,100,200]);
+  assert.equal(new Set(d.estado_cuenta.filter(r=>r.es_parcial_automatico).map(r=>r.id_renglon_estado_cuenta)).size,4);
+  assert.equal(d.facturas.length,2);
+  assert.equal(summary(d,'USD').total,19877.76);
+  assert.equal(summary(d,'USD').cobrado,10238.87);
+  assert.equal(summary(d,'USD').pendiente,9938.88);
+});
+test('la factura adicional sin pagos sigue visible despues de varios pagos de la inicial',async()=>{
+  const d=await detail(sameInvoiceCase({secondInvoice:true,unpaidSecond:true}));
+  assert.equal(d.estado_cuenta[3].factura,'CFV-9420');
+  assert.equal(d.estado_cuenta[3].pago_contabilizado,0);
+  assert.equal(d.estado_cuenta[3].pendiente_calculado,0.01);
+  assert.equal(summary(d,'USD').pendiente,9938.89);
+});
+test('revertir un pago intermedio conserva solo los vigentes y recupera el pendiente',async()=>{
+  const d=await detail(sameInvoiceCase({reverseId:102}));
+  assert.deepEqual(Array.from(d.estado_cuenta.slice(0,2),r=>r.pago_contabilizado),[524.2,258.06]);
+  assert.deepEqual(Array.from(d.estado_cuenta.slice(0,2),r=>r.pendiente_calculado),[9414.68,9156.62]);
+  assert.equal(summary(d,'USD').cobrado,782.26);
+  assert.equal(summary(d,'USD').pendiente,19095.50);
+  assert.equal(d.pagos_manuales.movimientos.length,4);
+});
+test('movimientos no conciliados mantienen el neto agregado en lugar de inventar pagos',async()=>{
+  const d=await detail(sameInvoiceCase({inconsistent:true}));
+  assert.equal(d.estado_cuenta.length,2);
+  assert.equal(d.estado_cuenta[0].pago_contabilizado,9938.86);
+  assert.equal(d.estado_cuenta[0].pendiente_calculado,0.02);
+  assert.equal(summary(d,'USD').pendiente,9938.90);
+});
+test('pagos historicos sin fecha conservan su importe y no inventan una fecha',async()=>{
+  const d=await detail(sameInvoiceCase({missingDates:true}));
+  assert.equal(d.estado_cuenta[2].pago_contabilizado,258.06);
+  assert.equal(d.estado_cuenta[2].fecha_pago,null);
+  assert.deepEqual(Array.from(d.estado_cuenta[2].fechas_pago),[]);
+  assert.equal(summary(d,'USD').pendiente,9938.89);
+});
+test('frontend suma el saldo final sin duplicar los saldos intermedios de CFV-9415',async()=>{
+  const d=await detail(sameInvoiceCase());
+  const number=v=>v===null||v===undefined||v===''?null:Number.isFinite(Number(v))?Number(v):null;
+  const engine=new Function('number_cor',frontSource.slice(frontSource.indexOf('  const DAY_MS_COR ='),frontSource.indexOf('  function renderSummaryMini_cor'))+'\nreturn {applyFuenteRules_cor,buildFrontendSummary_cor};')(number);
+  const rows=engine.applyFuenteRules_cor(d,new Date('2026-12-01T22:00:00Z'));
+  assert.deepEqual(Array.from(rows,r=>r.pendiente_calculado),[9414.68,258.07,0.01,9938.88]);
+  const ui=engine.buildFrontendSummary_cor(rows)[0];
   for(const field of ['total','subtotal','iva','cobrado','pendiente','pagados','no_pagados','porcentaje_cobrado_calculado'])assert.equal(ui[field],summary(d,'USD')[field]);
 });
