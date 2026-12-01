@@ -89,7 +89,9 @@ test('consolida Facturas duplicadas sin duplicar Pagado y aplica Parciales al An
   assert.equal(anticipo.factura, 'CFV-9131');
   assert.equal(anticipo.pago_contabilizado, 1163.46);
   assert.equal(anticipo.pago_consolidado_anticipo, 31754.18);
-  assert.equal(anticipo.pendiente_calculado, 34160.5);
+  assert.equal(anticipo.pendiente_calculado, 64751.22);
+  assert.equal(anticipo.saldo_final_hito, 34160.5);
+  assert.equal(anticipo.pendiente_contabilizado, 0);
   assert.equal(anticipo.fecha_pago, '2026-09-01');
   assert.equal(anticipo.pago_desglose_principal, true);
   assert.equal(anticipo.desglose_pagos.length, 3);
@@ -105,7 +107,10 @@ test('consolida Facturas duplicadas sin duplicar Pagado y aplica Parciales al An
   assert.equal(parcial.factura, 'CFV-9242');
   assert.equal(parcial.pago_contabilizado, 30590.72);
   assert.equal(parcial.pago_aplicado_a_principal, 30590.72);
-  assert.equal(parcial.pendiente_calculado, 0);
+  assert.equal(parcial.pendiente_calculado, 34160.5);
+  assert.equal(parcial.pendiente_contabilizado, 0);
+  assert.equal(detail.estado_cuenta[2].pendiente_calculado, 34160.5);
+  assert.equal(detail.estado_cuenta[2].pendiente_contabilizado, 34160.5);
   assert.equal(parcial.aplicado_a_condicion, 'Anticipo');
 
   const usd = detail.resumen.monedas.find((row) => row.moneda === 'USD');
@@ -136,7 +141,9 @@ test('la tabla Facturas muestra Total interactivo, Pagado, Diferencia y Estatus 
       pago_total: 1163.46,
       pago_contabilizado: 1163.46,
       pago_consolidado_anticipo: 31754.18,
-      pendiente_calculado: 34160.5,
+      pendiente_calculado: 64751.22,
+      pendiente_contabilizado: 0,
+      saldo_final_hito: 34160.5,
       fecha_pago: '2026-09-01',
       fechas_pago: ['2026-09-01'],
       pago_desglose_principal: true,
@@ -157,7 +164,9 @@ test('la tabla Facturas muestra Total interactivo, Pagado, Diferencia y Estatus 
       pago_total: 30590.72,
       pago_contabilizado: 30590.72,
       pago_aplicado_a_principal: 30590.72,
-      pendiente_calculado: 0,
+      es_parcial_integrado: true,
+      pendiente_calculado: 34160.5,
+      pendiente_contabilizado: 0,
       fecha_pago: '2026-09-15',
       fechas_pago: ['2026-09-15'],
       aplicado_a_condicion: 'Anticipo'
@@ -173,7 +182,9 @@ test('la tabla Facturas muestra Total interactivo, Pagado, Diferencia y Estatus 
       pago_total: 0,
       pago_contabilizado: 0,
       pago_aplicado_a_principal: 0,
-      pendiente_calculado: 0,
+      es_parcial_integrado: true,
+      pendiente_calculado: 34160.5,
+      pendiente_contabilizado: 34160.5,
       fecha_pago: '2026-09-30',
       fechas_pago: ['2026-09-30'],
       aplicado_a_condicion: 'Anticipo'
@@ -232,17 +243,18 @@ test('la tabla Facturas muestra Total interactivo, Pagado, Diferencia y Estatus 
   const initialPaidIndex = supplySection.indexOf('1,163.46');
   const partialPaidIndex = supplySection.indexOf('30,590.72');
   const pendingButtonIndex = supplySection.indexOf('data-payment-breakdown-toggle');
-  const pendingValueIndex = supplySection.indexOf('34,160.50');
+  const pendingValueIndex = supplySection.indexOf('64,751.22');
   assert.ok(initialPaidIndex >= 0);
   assert.ok(partialPaidIndex >= 0);
   assert.ok(pendingButtonIndex > initialPaidIndex);
   assert.ok(pendingValueIndex > pendingButtonIndex);
-  assert.match(supplySection, /Aplicado a Anticipo/);
+  assert.ok(supplySection.indexOf('34,160.50') > partialPaidIndex);
+  assert.doesNotMatch(supplySection, /Aplicado a Anticipo/);
   assert.match(view.innerHTML, /01\/09\/2026/);
 
   const frontendSource = read('modules/cobranza-cor/cobranza-cor-estados-cuenta.js');
   assert.match(frontendSource, /<span>Por cobrar<\/span>/);
-  assert.match(frontendSource, /formatMoney_cor\(row\.pendiente_calculado,currency\)/);
+  assert.match(frontendSource, /formatMoney_cor\(row\.saldo_final_hito \?\? row\.pendiente_calculado,currency\)/);
   assert.match(frontendSource, /const backendPending = number_cor/);
   assert.match(frontendSource, /backendPending !== null/);
 

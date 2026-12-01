@@ -149,7 +149,10 @@ test('se mantiene la consolidacion de Parcial Anticipo con total cero por moneda
     moves:[{...movements[0],importe_aplicado:'100.00'},...movements.slice(1),{...movements[0],id_rel_pago:300,id_factura_cor:5,importe_aplicado:'200.00'}]
   }));
   assert.equal(d.estado_cuenta[0].pago_consolidado_anticipo,300);
-  assert.equal(d.estado_cuenta[0].pendiente_calculado,700);
+  assert.equal(d.estado_cuenta[0].pendiente_calculado,900);
+  assert.equal(d.estado_cuenta[0].saldo_final_hito,700);
+  assert.equal(d.estado_cuenta.find(r=>r.id_fuente_cor===5).pendiente_calculado,700);
+  assert.equal(d.estado_cuenta.find(r=>r.id_fuente_cor===5).pendiente_contabilizado,700);
   assert.equal(summary(d,'USD').cobrado,1300);
   assert.equal(invoice(d,5).estatus_factura,'Aplicado a Anticipo');
 });
@@ -169,5 +172,5 @@ test('encabezados numericos coinciden con celdas y se actualiza cache de ambos r
   for(const column of [6,7,8]) assert.ok(cssSource.includes('.ccor-ec-facturas-table thead th:nth-child('+column+')'));
   assert.match(cssSource,/\.ccor-ec-pagos-manuales-table thead th:nth-child\(2\)\{text-align:right\}/);
   assert.match(loaderSource,/cobranza-cor-estados-cuenta\.css\?v=20261001-cobranza-pagos-detalle-v001-manuales-v002/);
-  assert.match(loaderSource,/cobranza-cor-estados-cuenta\.js\?v=20261118-ds-f1-v001-manuales-v004/);
+  assert.match(loaderSource,/cobranza-cor-estados-cuenta\.js\?v=20261118-ds-f1-v001-manuales-v005/);
 });

@@ -913,11 +913,15 @@ function buildEstadoCuentaSummary_cor(rows) {
     bucket.registros += 1;
     bucket.pagados += row.es_pagado ? 1 : 0;
     bucket.no_pagados += row.es_pagado ? 0 : 1;
-    bucket.subtotal += row.subtotal || 0;
-    bucket.iva += row.iva || 0;
-    bucket.total += row.total || 0;
+    // Los parciales integrados no representan otra base contractual.
+    if (row.es_parcial_integrado !== true) {
+      bucket.subtotal += row.subtotal || 0;
+      bucket.iva += row.iva || 0;
+      bucket.total += row.total || 0;
+    }
     bucket.cobrado += row.pago_contabilizado || 0;
-    bucket.pendiente += row.pendiente_calculado || 0;
+    // Un grupo aporta solo su ultimo saldo, no sus saldos intermedios.
+    bucket.pendiente += row.pendiente_contabilizado ?? row.pendiente_calculado ?? 0;
   });
 
   const priority = new Map([['USD', 1], ['MXN', 2], ['EUR', 3], ['SIN_MONEDA', 99]]);
@@ -1268,7 +1272,7 @@ function serializeFacturaGroup_cor(group) {
   };
 }
 
-function rollupPartialAnticipo_cor(rows) {
+function rollupPartialHitos_cor(rows) {
   const result = (Array.isArray(rows) ? rows : []).map((row) => ({
     ...row,
     fechas_pago: Array.isArray(row?.fechas_pago) ? [...row.fechas_pago] : [],
@@ -1279,70 +1283,90 @@ function rollupPartialAnticipo_cor(rows) {
         }))
       : []
   }));
-  const parentsByCurrency = new Map();
-
+  const parents = new Map();
+  const parentKey = (currency, condition) => JSON.stringify([currency, condition]);
   for (const row of result) {
-    if (canonicalText_cor(row?.condicion) !== 'ANTICIPO') continue;
-    const currency = canonicalText_cor(row?.moneda) || 'SIN_MONEDA';
-    if (!parentsByCurrency.has(currency)) parentsByCurrency.set(currency, row);
+    const condition = canonicalText_cor(row?.condicion);
+    const currency = canonicalText_cor(row?.moneda);
+    if (!condition || !currency || /^PARCIAL(?:\s|$)/.test(condition)) continue;
+    const key = parentKey(currency, condition);
+    if (!parents.has(key)) parents.set(key, []);
+    parents.get(key).push(row);
   }
 
-  const rolledByParent = new Map();
+  const groups = new Map();
   for (const row of result) {
-    if (!/^PARCIAL ANTICIPO(?:\s+\d+)?$/.test(canonicalText_cor(row?.condicion))) continue;
-    const currency = canonicalText_cor(row?.moneda) || 'SIN_MONEDA';
-    const parent = parentsByCurrency.get(currency);
-    if (!parent) continue;
-    const applied = numberOrNull_cor(row?.pago_contabilizado) ?? 0;
-    if (!rolledByParent.has(parent)) rolledByParent.set(parent, { amount: 0, items: [] });
-    const rollup = rolledByParent.get(parent);
-    rollup.amount += applied;
+    const condition = canonicalText_cor(row?.condicion);
+    const currency = canonicalText_cor(row?.moneda);
+    if (!currency || !/^PARCIAL\s+/.test(condition)) continue;
+    // Un porcentaje contractual propio no debe desaparecer del contrato.
+    if ((numberOrNull_cor(row?.porcentaje) ?? 0) !== 0) continue;
+    const name = condition.replace(/^PARCIAL\s+/, '');
+    const withoutDe = name.replace(/^DE\s+/, '');
+    const candidates = [...new Set([
+      name, withoutDe,
+      name.replace(/\s+(?:\d+|\(\d+\))$/, ''),
+      withoutDe.replace(/\s+(?:\d+|\(\d+\))$/, '')
+    ])];
+    let matches = [];
+    for (const candidate of candidates) {
+      matches = parents.get(parentKey(currency, candidate)) || [];
+      if (matches.length) break;
+    }
+    // No inferir vinculaciones ambiguas ni usar una base desconocida.
+    if (matches.length !== 1) continue;
+    const parent = matches[0];
+    if (!(numberOrNull_cor(parent?.total) > 0)) continue;
+    if (!groups.has(parent)) groups.set(parent, []);
+    groups.get(parent).push(row);
+  }
 
-    const direct = Array.isArray(row.desglose_pago_directo) && row.desglose_pago_directo.length
-      ? row.desglose_pago_directo[0]
-      : null;
-    rollup.items.push({
-      etiqueta: cleanText_cor(row?.condicion) || 'Parcial Anticipo',
+  function detailItem(row, label) {
+    const direct = row.desglose_pago_directo[0] || null;
+    return {
+      etiqueta: label,
       condicion: cleanText_cor(row?.condicion),
       factura: cleanText_cor(direct?.factura ?? row?.factura),
-      importe: roundAmount_cor(applied),
+      importe: roundAmount_cor(numberOrNull_cor(row?.pago_contabilizado) ?? 0),
       fechas_pago: Array.isArray(direct?.fechas_pago) && direct.fechas_pago.length
         ? [...direct.fechas_pago]
         : [...row.fechas_pago]
-    });
-
-    row.pago_aplicado_a_principal = roundAmount_cor(applied);
-    row.aplicado_a_condicion = 'Anticipo';
-    // El parcial conserva su Pagado propio. Solo su Por cobrar se integra al Anticipo.
-    row.pendiente_calculado = 0;
-    row.estatus_factura = 'Aplicado a Anticipo';
-    row.es_pagado = true;
+    };
   }
 
-  for (const [parent, rollup] of rolledByParent) {
-    const original = numberOrNull_cor(parent?.pago_contabilizado) ?? 0;
-    const direct = Array.isArray(parent.desglose_pago_directo) && parent.desglose_pago_directo.length
-      ? parent.desglose_pago_directo[0]
-      : null;
-    const initial = {
-      etiqueta: 'Pago inicial',
-      condicion: cleanText_cor(parent?.condicion),
-      factura: cleanText_cor(direct?.factura ?? parent?.factura),
-      importe: roundAmount_cor(original),
-      fechas_pago: Array.isArray(direct?.fechas_pago) && direct.fechas_pago.length
-        ? [...direct.fechas_pago]
-        : [...parent.fechas_pago]
-    };
-
-    parent.desglose_pagos = [initial, ...rollup.items];
+  for (const [parent, partials] of groups) {
+    const parentLabel = cleanText_cor(parent.condicion);
+    let accumulated = roundAmount_cor(numberOrNull_cor(parent.pago_contabilizado) ?? 0);
+    const initial = facturaPaymentState_cor(parent.total, accumulated);
+    // La fila principal muestra el saldo despues de su propio pago.
+    parent.pendiente_calculado = initial.saldo;
+    parent.pendiente_contabilizado = 0;
+    parent.desglose_pagos = [detailItem(parent, 'Pago inicial')];
     parent.pago_desglose_principal = true;
-
-    const payment = facturaPaymentState_cor(parent?.total, original + rollup.amount);
-    // El Anticipo conserva su Pagado directo; el acumulado solo determina el saldo.
-    parent.pago_consolidado_anticipo = payment.importe_pagado;
-    parent.pendiente_calculado = payment.saldo;
-    parent.estatus_factura = payment.estatus_factura;
-    parent.es_pagado = payment.es_pagado;
+    for (const row of partials) {
+      const applied = roundAmount_cor(numberOrNull_cor(row.pago_contabilizado) ?? 0);
+      accumulated = roundAmount_cor(accumulated + applied);
+      const progressive = facturaPaymentState_cor(parent.total, accumulated);
+      row.es_parcial_integrado = true;
+      row.id_hito_principal = parent.id_fuente_cor;
+      row.pago_aplicado_a_principal = applied;
+      row.aplicado_a_condicion = parentLabel;
+      row.pendiente_calculado = progressive.saldo;
+      row.pendiente_contabilizado = 0;
+      row.estatus_factura = 'Aplicado a ' + parentLabel;
+      row.es_pagado = true;
+      parent.desglose_pagos.push(detailItem(row, cleanText_cor(row.condicion) || 'Parcial'));
+    }
+    const final = facturaPaymentState_cor(parent.total, accumulated);
+    partials[partials.length - 1].pendiente_contabilizado = final.saldo;
+    parent.pago_consolidado_hito = final.importe_pagado;
+    if (canonicalText_cor(parent.condicion) === 'ANTICIPO') {
+      parent.pago_consolidado_anticipo = final.importe_pagado;
+    }
+    parent.saldo_final_hito = final.saldo;
+    // El estatus del grupo depende de su saldo final, no de una fila intermedia.
+    parent.estatus_factura = final.estatus_factura;
+    parent.es_pagado = final.es_pagado;
   }
 
   for (const row of result) delete row.desglose_pago_directo;
@@ -1541,7 +1565,7 @@ async function detalleEstadoCuenta_cor(ppnsValue, informationAccess) {
       paymentDetailsByHito
     );
     const detailRows = attachFacturaRefsToHitos_cor(
-      rollupPartialAnticipo_cor(serializedRows),
+      rollupPartialHitos_cor(serializedRows),
       facturas
     );
     const summary = buildEstadoCuentaSummary_cor(detailRows);

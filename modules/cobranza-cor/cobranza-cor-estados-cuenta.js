@@ -485,14 +485,17 @@
       const bucket = buckets.get(currency);
       const total = number_cor(row && row.total) || 0;
       const paid = number_cor(row && row.pago_contabilizado) || 0;
-      const pending = number_cor(row && row.pendiente_calculado) || 0;
+      const pending = number_cor(row && row.pendiente_contabilizado)
+        ?? (number_cor(row && row.pendiente_calculado) || 0);
 
       bucket.registros += 1;
       bucket.pagados += Math.abs(pending) <= 0.005 ? 1 : 0;
       bucket.no_pagados += Math.abs(pending) <= 0.005 ? 0 : 1;
-      bucket.subtotal += number_cor(row && row.subtotal) || 0;
-      bucket.iva += number_cor(row && row.iva) || 0;
-      bucket.total += total;
+      if(row?.es_parcial_integrado!==true){
+        bucket.subtotal += number_cor(row && row.subtotal) || 0;
+        bucket.iva += number_cor(row && row.iva) || 0;
+        bucket.total += total;
+      }
       bucket.cobrado += paid;
       bucket.pendiente += pending;
     });
@@ -643,7 +646,8 @@
   }
 
   function renderPendingCell_cor(row){
-    if(row && row.aplicado_a_condicion){
+    // Compatibilidad con respuestas de la API anterior durante la publicacion.
+    if(row && row.aplicado_a_condicion && row.es_parcial_integrado!==true){
       return escapeHtml_cor('Aplicado a ' + text_cor(row.aplicado_a_condicion));
     }
 
@@ -672,7 +676,7 @@
       <tr>
         <td>
           ${escapeHtml_cor(
-            formatPercent_cor(row.porcentaje)
+            formatPercent_cor(row.es_parcial_integrado===true ? null : row.porcentaje)
           )}
         </td>
 
@@ -696,19 +700,19 @@
 
         <td class="ccor-ec-num">
           ${escapeHtml_cor(
-            formatAmount_cor(row.subtotal)
+            formatAmount_cor(row.es_parcial_integrado===true ? null : row.subtotal)
           )}
         </td>
 
         <td class="ccor-ec-num">
           ${escapeHtml_cor(
-            formatAmount_cor(row.iva)
+            formatAmount_cor(row.es_parcial_integrado===true ? null : row.iva)
           )}
         </td>
 
         <td class="ccor-ec-num">
           <b>${escapeHtml_cor(
-            formatAmount_cor(row.total)
+            formatAmount_cor(row.es_parcial_integrado===true ? null : row.total)
           )}</b>
         </td>
 
@@ -732,7 +736,7 @@
           )}
         </td>
 
-        <td class="ccor-ec-num ${row.aplicado_a_condicion ? 'is-applied' : 'is-pending'}">
+        <td class="ccor-ec-num ${row.aplicado_a_condicion && row.es_parcial_integrado!==true ? 'is-applied' : 'is-pending'}">
           ${renderPendingCell_cor(row)}
         </td>
       </tr>
@@ -1050,7 +1054,7 @@
       }).join('')+`
       <div class="is-total">
         <span>Por cobrar</span>
-        <b>${escapeHtml_cor(formatMoney_cor(row.pendiente_calculado,currency))}</b>
+        <b>${escapeHtml_cor(formatMoney_cor(row.saldo_final_hito ?? row.pendiente_calculado,currency))}</b>
       </div>`;
 
     popover.hidden=false;
