@@ -1132,6 +1132,7 @@ function buildPaymentDetailsByHito_cor(sourceRows, facturaGroups, pagoRows, rela
         etiqueta: paymentDetailLabel_cor(source?.condicion ?? group?.row?.hito_condicion),
         condicion: cleanText_cor(source?.condicion ?? group?.row?.hito_condicion),
         facturas: new Map(),
+        facturas_detalle: [],
         importe: 0,
         fechas: new Set()
       });
@@ -1144,6 +1145,7 @@ function buildPaymentDetailsByHito_cor(sourceRows, facturaGroups, pagoRows, rela
     const folioKey = businessReferenceKey_cor(folio);
     if (folio && folioKey && !bucket.facturas.has(folioKey)) bucket.facturas.set(folioKey, folio);
 
+    const fechasFactura = new Set();
     if ((numberOrNull_cor(group?.applied) ?? 0) > PAYMENT_TOLERANCE_COR) {
       const ids = new Set((Array.isArray(group?.ids) ? group.ids : []).map(Number).filter(Number.isInteger));
       let relatedDateFound = false;
@@ -1159,6 +1161,7 @@ function buildPaymentDetailsByHito_cor(sourceRows, facturaGroups, pagoRows, rela
         const date = cleanText_cor(pago?.fecha_pago);
         if (date) {
           bucket.fechas.add(date);
+          fechasFactura.add(date);
           relatedDateFound = true;
         }
       }
@@ -1166,7 +1169,7 @@ function buildPaymentDetailsByHito_cor(sourceRows, facturaGroups, pagoRows, rela
       if (!relatedDateFound && folioKey) {
         for (const pago of pagosByFolio.get(folioKey) || []) {
           const date = cleanText_cor(pago?.fecha_pago);
-          if (date) bucket.fechas.add(date);
+          if (date) { bucket.fechas.add(date); fechasFactura.add(date); }
         }
       }
 
@@ -1174,7 +1177,22 @@ function buildPaymentDetailsByHito_cor(sourceRows, facturaGroups, pagoRows, rela
         const sourceDate = cleanText_cor(source?.fecha_pago);
         if (sourceDate) bucket.fechas.add(sourceDate);
       }
+      // La fecha de FUENTE solo corresponde a esta factura si el folio coincide.
+      if (!fechasFactura.size && folioKey && businessReferenceKey_cor(source?.factura) === folioKey) {
+        const sourceDate = cleanText_cor(source?.fecha_pago);
+        if (sourceDate) fechasFactura.add(sourceDate);
+      }
     }
+    bucket.facturas_detalle.push({
+      id_factura_cor: group.ids[0] ?? null,
+      ids_factura_cor: [...group.ids],
+      factura: folio,
+      moneda: cleanText_cor(group.row?.moneda)?.toUpperCase() || null,
+      importe: roundAmount_cor(numberOrNull_cor(group.applied) ?? 0),
+      fechas_pago: [...fechasFactura],
+      pagada_historica: group.historicalFallback === true,
+      total_factura: numberOrNull_cor(group.row?.total)
+    });
   }
 
   const details = new Map();
@@ -1184,7 +1202,8 @@ function buildPaymentDetailsByHito_cor(sourceRows, facturaGroups, pagoRows, rela
       condicion: bucket.condicion,
       factura: [...bucket.facturas.values()].join(', ') || null,
       importe: roundAmount_cor(bucket.importe),
-      fechas_pago: [...bucket.fechas]
+      fechas_pago: [...bucket.fechas],
+      facturas_detalle: bucket.facturas_detalle
     });
   }
   return details;
@@ -1272,7 +1291,7 @@ function serializeFacturaGroup_cor(group) {
   };
 }
 
-function rollupPartialHitos_cor(rows) {
+function rollupPartialHitos_cor(rows, detailsByHito = new Map()) {
   const result = (Array.isArray(rows) ? rows : []).map((row) => ({
     ...row,
     fechas_pago: Array.isArray(row?.fechas_pago) ? [...row.fechas_pago] : [],
@@ -1295,6 +1314,7 @@ function rollupPartialHitos_cor(rows) {
   }
 
   const groups = new Map();
+  const parentOf = new Map();
   for (const row of result) {
     const condition = canonicalText_cor(row?.condicion);
     const currency = canonicalText_cor(row?.moneda);
@@ -1319,6 +1339,123 @@ function rollupPartialHitos_cor(rows) {
     if (!(numberOrNull_cor(parent?.total) > 0)) continue;
     if (!groups.has(parent)) groups.set(parent, []);
     groups.get(parent).push(row);
+    parentOf.set(row, parent);
+  }
+
+  // Los renglones derivados se generan exclusivamente para el detalle.
+  // Cada factura logica conserva sus movimientos y fechas, sin crear FUENTE.
+  const extrasByRow = new Map();
+  const usedLabels = new Map();
+  const groupCounters = new Map();
+  function partialLabel(parent) {
+    const currency = canonicalText_cor(parent.moneda);
+    if (!usedLabels.has(currency)) {
+      usedLabels.set(currency, new Set(result
+        .filter(row => canonicalText_cor(row.moneda) === currency)
+        .map(row => canonicalText_cor(row.condicion))));
+    }
+    const used = usedLabels.get(currency);
+    let index = groupCounters.get(parent) ?? (groups.get(parent)?.length || 0);
+    let label;
+    do {
+      index += 1;
+      label = 'Parcial ' + (cleanText_cor(parent.condicion) || 'Hito')
+        + (index === 1 ? '' : ' (' + index + ')');
+    } while (used.has(canonicalText_cor(label)));
+    groupCounters.set(parent, index);
+    used.add(canonicalText_cor(label));
+    return label;
+  }
+  function applyInvoice(row, invoice) {
+    const payment = facturaPaymentState_cor(row.total, invoice.importe, invoice.pagada_historica);
+    return {
+      ...row,
+      factura: invoice.factura,
+      id_factura_cor: invoice.id_factura_cor,
+      ids_factura_cor: [...invoice.ids_factura_cor],
+      pago_total: payment.importe_pagado,
+      pago_contabilizado: payment.importe_pagado,
+      pendiente_calculado: payment.saldo,
+      estatus_factura: payment.estatus_factura,
+      es_pagado: payment.es_pagado,
+      fecha_pago: invoice.fechas_pago.length === 1 ? invoice.fechas_pago[0] : null,
+      fechas_pago: [...invoice.fechas_pago],
+      desglose_pago_directo: [{
+        condicion: row.condicion,
+        factura: invoice.factura,
+        importe: invoice.importe,
+        fechas_pago: [...invoice.fechas_pago]
+      }]
+    };
+  }
+  const originals = [...result];
+  for (const row of originals) {
+    const invoices = detailsByHito.get(row.id_fuente_cor)?.facturas_detalle || [];
+    if (invoices.length < 2) continue;
+    const currency = canonicalText_cor(row.moneda);
+    // No separar registros historicos sin folio o con moneda incompatible.
+    if (!currency || invoices.some(invoice => !businessReferenceKey_cor(invoice.factura)
+        || invoice.id_factura_cor == null
+        || canonicalText_cor(invoice.moneda) !== currency)) continue;
+    const sorted = [...invoices].sort((left, right) => left.id_factura_cor - right.id_factura_cor);
+    const parent = parentOf.get(row) || row;
+    Object.assign(row, applyInvoice(row, sorted[0]));
+    for (const invoice of sorted.slice(1)) {
+      // Si el parcial fisico ya existe, no tiene facturas y su folio coincide
+      // inequivocamente, reutilizar su renglon visible en lugar de duplicarlo.
+      const matches = (groups.get(parent) || []).filter(candidate =>
+        !extrasByRow.has(candidate) && candidate.id_fuente_cor !== row.id_fuente_cor
+        && !(detailsByHito.get(candidate.id_fuente_cor)?.facturas_detalle || []).length
+        && candidate.id_factura_cor == null
+        && businessReferenceKey_cor(candidate.factura_fuente || candidate.factura) === businessReferenceKey_cor(invoice.factura));
+      if (matches.length === 1) {
+        Object.assign(matches[0], applyInvoice(matches[0], invoice));
+        matches[0].id_hito_factura = row.id_fuente_cor;
+        continue;
+      }
+      const derived = applyInvoice({
+        ...row,
+        id_fuente_cor: null,
+        id_hito_factura: row.id_fuente_cor,
+        id_renglon_estado_cuenta: 'factura:' + invoice.id_factura_cor,
+        condicion: partialLabel(parent),
+        porcentaje: null,
+        subtotal: null,
+        iva: null,
+        total: null,
+        es_parcial_automatico: true,
+        es_parcial_integrado: true,
+        total_factura_derivada: invoice.total_factura,
+        // El renglon virtual no tiene valores originales de FUENTE.
+        // Mantener el plazo del hito contractual; las fechas de pago son propias.
+        factura_fuente: null,
+        pago_total_fuente: null,
+        estatus_factura_fuente: null
+      }, invoice);
+      if (!extrasByRow.has(row)) extrasByRow.set(row, []);
+      extrasByRow.get(row).push(derived);
+      parentOf.set(derived, parent);
+    }
+  }
+
+  // Reconstruir los grupos en orden de presentacion: principal, parciales
+  // historicos y facturas adicionales de cada concepto.
+  const orderedGroups = new Map();
+  for (const row of originals) {
+    for (const item of [row, ...(extrasByRow.get(row) || [])]) {
+      const parent = parentOf.get(item);
+      if (!parent) continue;
+      if (!orderedGroups.has(parent)) orderedGroups.set(parent, []);
+      orderedGroups.get(parent).push(item);
+    }
+  }
+  // Conservar primero los parciales fisicos en su orden original; los
+  // nuevos renglones aparecen despues, sin renumerar los historicos.
+  for (const [parent, children] of orderedGroups) {
+    orderedGroups.set(parent, [
+      ...children.filter(row => row.es_parcial_automatico !== true),
+      ...children.filter(row => row.es_parcial_automatico === true)
+    ]);
   }
 
   function detailItem(row, label) {
@@ -1334,7 +1471,7 @@ function rollupPartialHitos_cor(rows) {
     };
   }
 
-  for (const [parent, partials] of groups) {
+  for (const [parent, partials] of orderedGroups) {
     const parentLabel = cleanText_cor(parent.condicion);
     let accumulated = roundAmount_cor(numberOrNull_cor(parent.pago_contabilizado) ?? 0);
     const initial = facturaPaymentState_cor(parent.total, accumulated);
@@ -1354,7 +1491,12 @@ function rollupPartialHitos_cor(rows) {
       row.pendiente_calculado = progressive.saldo;
       row.pendiente_contabilizado = 0;
       row.estatus_factura = 'Aplicado a ' + parentLabel;
-      row.es_pagado = true;
+      // Un parcial automatico sin pagos no es una factura pagada.
+      if (row.es_parcial_automatico === true) {
+        row.es_pagado = facturaPaymentState_cor(row.total_factura_derivada, applied).es_pagado;
+      } else {
+        row.es_pagado = true;
+      }
       parent.desglose_pagos.push(detailItem(row, cleanText_cor(row.condicion) || 'Parcial'));
     }
     const final = facturaPaymentState_cor(parent.total, accumulated);
@@ -1369,8 +1511,13 @@ function rollupPartialHitos_cor(rows) {
     parent.es_pagado = final.es_pagado;
   }
 
-  for (const row of result) delete row.desglose_pago_directo;
-  return result;
+  const presentation = [];
+  for (const row of originals) {
+    if (parentOf.has(row)) continue;
+    presentation.push(row, ...(orderedGroups.get(row) || []));
+  }
+  for (const row of presentation) delete row.desglose_pago_directo;
+  return presentation;
 }
 
 function serializeFacturaHitoCatalogo_cor(row) {
@@ -1564,10 +1711,8 @@ async function detalleEstadoCuenta_cor(ppnsValue, informationAccess) {
       }),
       paymentDetailsByHito
     );
-    const detailRows = attachFacturaRefsToHitos_cor(
-      rollupPartialHitos_cor(serializedRows),
-      facturas
-    );
+    const physicalRows = attachFacturaRefsToHitos_cor(serializedRows, facturas);
+    const detailRows = rollupPartialHitos_cor(physicalRows, paymentDetailsByHito);
     const summary = buildEstadoCuentaSummary_cor(detailRows);
     if (readTransaction) { await connection.commit(); readTransaction = false; }
     return {
@@ -1590,7 +1735,8 @@ async function detalleEstadoCuenta_cor(ppnsValue, informationAccess) {
         importe_aplicado: numberOrNull_cor(item.importe_aplicado)
       })),
       facturacion_catalogo: {
-        hitos: detailRows.map(serializeFacturaHitoCatalogo_cor),
+        // Solo conceptos reales: un renglon derivado nunca es facturable por si mismo.
+        hitos: physicalRows.map(serializeFacturaHitoCatalogo_cor),
         aditivas: aditivaRows.map(serializeFacturaAditivaCatalogo_cor)
       }
     };

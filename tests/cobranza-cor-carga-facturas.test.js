@@ -458,7 +458,7 @@ test('Factura manual rechaza Pagado y guarda No pagado aunque el campo venga vac
   assert.equal(inserted.estatus_factura, 'No pagado');
 });
 
-test('Detalle conserva Pagado por fila y consolida solo Por cobrar del Anticipo', async () => {
+test('Detalle conserva Pagado por fila y presenta Por cobrar progresivo del Anticipo', async () => {
   const access = { dominio: 'CORELLIAN', requiere_filtro_usuario: false };
   const sourceRows = [
     {
@@ -513,7 +513,9 @@ test('Detalle conserva Pagado por fila y consolida solo Por cobrar del Anticipo'
 
     assert.equal(detail.estado_cuenta[0].pago_contabilizado, 1163.46);
     assert.equal(detail.estado_cuenta[0].pago_consolidado_anticipo, 31754.18);
-    assert.equal(detail.estado_cuenta[0].pendiente_calculado, 34160.5);
+    assert.equal(detail.estado_cuenta[0].pendiente_calculado, 64751.22);
+    assert.equal(detail.estado_cuenta[0].saldo_final_hito, 34160.5);
+    assert.equal(detail.estado_cuenta[1].pendiente_calculado, 34160.5);
     assert.equal(detail.estado_cuenta[1].pago_contabilizado, 30590.72);
     assert.equal(detail.estado_cuenta[1].pago_aplicado_a_principal, 30590.72);
     assert.equal(detail.resumen.monedas[0].cobrado, 31754.18);

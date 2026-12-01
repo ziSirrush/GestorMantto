@@ -489,8 +489,9 @@
         ?? (number_cor(row && row.pendiente_calculado) || 0);
 
       bucket.registros += 1;
-      bucket.pagados += Math.abs(pending) <= 0.005 ? 1 : 0;
-      bucket.no_pagados += Math.abs(pending) <= 0.005 ? 0 : 1;
+      const isPaid = typeof row.es_pagado === 'boolean' ? row.es_pagado : Math.abs(pending) <= 0.005;
+      bucket.pagados += isPaid ? 1 : 0;
+      bucket.no_pagados += isPaid ? 0 : 1;
       if(row?.es_parcial_integrado!==true){
         bucket.subtotal += number_cor(row && row.subtotal) || 0;
         bucket.iva += number_cor(row && row.iva) || 0;
@@ -1894,8 +1895,8 @@
             </dl>
 
             <p class="ccor-ec-info-note">
-              Detalle construido directamente con los
-              movimientos de cobranza_fuente_cor del PPNS.
+              Hitos contractuales y parciales por factura
+              del Estado de Cuenta del PPNS.
             </p>
 
           </article>
