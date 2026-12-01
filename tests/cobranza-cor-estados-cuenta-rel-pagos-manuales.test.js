@@ -197,7 +197,7 @@ function invoiceFixture({paidSecond=20,third=false,reverse=false,legacy=false,du
 test('segunda factura del mismo hito genera parcial automatico y saldo final cero',async()=>{
   const f=invoiceFixture(),d=await detail(f);
   assert.equal(d.estado_cuenta.length,2);
-  assert.deepEqual(Array.from(d.estado_cuenta,r=>r.condicion),['Hito 1','Parcial Hito 1']);
+  assert.deepEqual(Array.from(d.estado_cuenta,r=>r.condicion),['Hito 1','Parcial Hito 1 1']);
   assert.deepEqual(Array.from(d.estado_cuenta,r=>r.factura),['1234','2345']);
   assert.deepEqual(Array.from(d.estado_cuenta,r=>r.pago_contabilizado),[10,20]);
   assert.deepEqual(Array.from(d.estado_cuenta,r=>r.pendiente_calculado),[20,0]);
@@ -251,7 +251,7 @@ test('varios pagos de una factura crean parciales por movimiento, no por folios 
 });
 test('tercera factura respeta el orden estable de registro y saldo progresivo',async()=>{
   const d=await detail(invoiceFixture({paidSecond:10,third:true}));
-  assert.deepEqual(Array.from(d.estado_cuenta,r=>r.condicion),['Hito 1','Parcial Hito 1','Parcial Hito 1 (2)']);
+  assert.deepEqual(Array.from(d.estado_cuenta,r=>r.condicion),['Hito 1','Parcial Hito 1 1','Parcial Hito 1 2']);
   assert.deepEqual(Array.from(d.estado_cuenta,r=>r.pendiente_calculado),[20,10,5]);
   assert.equal(summary(d,'USD').pendiente,5);
   assert.equal(summary(d,'USD').cobrado,25);
@@ -339,7 +339,7 @@ function sameInvoiceCase({reverseId=null,secondInvoice=false,unpaidSecond=false,
 }
 test('caso CFV-9415: tres pagos de una factura y diferencia real de un centavo',async()=>{
   const f=sameInvoiceCase({unsorted:true}),d=await detail(f);
-  assert.deepEqual(Array.from(d.estado_cuenta,r=>r.condicion),['Anticipo','Parcial Anticipo','Parcial Anticipo (2)','Termino de fabricacion']);
+  assert.deepEqual(Array.from(d.estado_cuenta,r=>r.condicion),['Anticipo','Parcial Anticipo 1','Parcial Anticipo 2','Termino de fabricacion']);
   assert.deepEqual(Array.from(d.estado_cuenta,r=>r.factura),['CFV-9415','CFV-9415','CFV-9415',null]);
   assert.deepEqual(Array.from(d.estado_cuenta,r=>r.pago_contabilizado),[524.2,9156.61,258.06,0]);
   assert.deepEqual(Array.from(d.estado_cuenta,r=>r.pendiente_calculado),[9414.68,258.07,0.01,9938.88]);
@@ -407,4 +407,28 @@ test('frontend suma el saldo final sin duplicar los saldos intermedios de CFV-94
   assert.deepEqual(Array.from(rows,r=>r.pendiente_calculado),[9414.68,258.07,0.01,9938.88]);
   const ui=engine.buildFrontendSummary_cor(rows)[0];
   for(const field of ['total','subtotal','iva','cobrado','pendiente','pagados','no_pagados','porcentaje_cobrado_calculado'])assert.equal(ui[field],summary(d,'USD')[field]);
+});
+
+
+test('la numeracion automatica empieza en 1 y es consecutiva sin parentesis en ambos casos',async()=>{
+  const d=await detail(sameInvoiceCase({secondInvoice:true,unsorted:true}));
+  assert.deepEqual(Array.from(d.estado_cuenta.slice(0,5),r=>r.condicion),
+    ['Anticipo','Parcial Anticipo 1','Parcial Anticipo 2','Parcial Anticipo 3','Parcial Anticipo 4']);
+  assert.equal(summary(d,'USD').total,19877.76);
+  assert.equal(summary(d,'USD').cobrado,10238.87);
+  assert.equal(summary(d,'USD').pendiente,9938.88);
+});
+test('conserva el nombre historico y no reutiliza su numero',async()=>{
+  const d=await detail(fixture({
+    source:[...sourceRows,{id_fuente_cor:5,condicion:'Parcial Anticipo (3)',moneda:'USD',total:0,subtotal:0,iva:0}],
+    moves:[{...movements[0],importe_aplicado:'100.00'},...movements.slice(1),
+      {...movements[0],id_rel_pago:202,importe_aplicado:'50.00'}]
+  }));
+  assert.deepEqual(Array.from(d.estado_cuenta.slice(0,3),r=>r.condicion),
+    ['Anticipo','Parcial Anticipo (3)','Parcial Anticipo 4']);
+  assert.equal(d.estado_cuenta[1].id_fuente_cor,5);
+  assert.equal(d.estado_cuenta[2].es_parcial_automatico,true);
+  assert.equal(summary(d,'USD').total,2000);
+  assert.equal(summary(d,'USD').cobrado,1150);
+  assert.equal(summary(d,'USD').pendiente,850);
 });

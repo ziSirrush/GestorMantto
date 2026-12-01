@@ -1385,12 +1385,29 @@ function rollupPartialHitos_cor(rows, detailsByHito = new Map()) {
         .map(row => canonicalText_cor(row.condicion))));
     }
     const used = usedLabels.get(currency);
-    let index = groupCounters.get(parent) ?? (groups.get(parent)?.length || 0);
+    // Continuar la numeracion historica sin renombrar los hitos de FUENTE.
+    let index = groupCounters.get(parent);
+    if (index === undefined) {
+      const historical = groups.get(parent) || [];
+      const baseName = canonicalText_cor(parent.condicion);
+      index = historical.reduce((max, row) => {
+        const name = canonicalText_cor(row.condicion).replace(/^PARCIAL\s+/, '');
+        for (const candidate of [name, name.replace(/^DE\s+/, '')]) {
+          if (!candidate.startsWith(baseName + ' ')) continue;
+          const match = candidate.slice(baseName.length).trim().match(/^(?:([0-9]+)|\(([0-9]+)\))$/);
+          if (!match) continue;
+          const ordinal = Number(match[1] || match[2]);
+          if (Number.isSafeInteger(ordinal) && ordinal < Number.MAX_SAFE_INTEGER - 100000) {
+            max = Math.max(max, ordinal);
+          }
+        }
+        return max;
+      }, historical.length);
+    }
     let label;
     do {
       index += 1;
-      label = 'Parcial ' + (cleanText_cor(parent.condicion) || 'Hito')
-        + (index === 1 ? '' : ' (' + index + ')');
+      label = 'Parcial ' + (cleanText_cor(parent.condicion) || 'Hito') + ' ' + index;
     } while (used.has(canonicalText_cor(label)));
     groupCounters.set(parent, index);
     used.add(canonicalText_cor(label));
