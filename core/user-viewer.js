@@ -8,6 +8,7 @@
     permissionObserver:null,
     ready:false,
     sessionPermissionsReady:false,
+    sessionPermissionStatus:'pending',
     permissionEpoch:0,
     users:[],
     usersLoaded:false,
@@ -352,7 +353,8 @@
     const json=await window.ManttoAuth.apiGet('/api/panel-control/session-permissions');
     if(requestEpoch!==state.permissionEpoch)return false;
     const responseUserId=Number(json.data?.usuario_id||0);
-    if(requestedUserId>0&&responseUserId>0&&responseUserId!==requestedUserId)return false;
+    if(requestedUserId>0&&responseUserId>0&&responseUserId!==requestedUserId)throw new Error('Los permisos recibidos no corresponden al usuario efectivo.');
+    if(!Array.isArray(json.data?.catalogo)||!Array.isArray(json.data?.permisos))throw new Error('Respuesta de permisos de sesion incompleta.');
     state.catalog=json.data?.catalogo||[];
     const permissionRows=json.data?.permisos||[];
     state.permissions=new Map(permissionRows.map(permission=>[
@@ -421,9 +423,25 @@
       }
     });
   }
+  // La ausencia temporal de permisos no equivale a una denegacion.
+  // El router espera esta misma consulta; no inicia una segunda solicitud.
+  const permissionWaiters=new Set();
+  function sessionPermissionStatus(){return state.sessionPermissionStatus;}
+  function awaitSessionPermissions(){
+    const status=sessionPermissionStatus();
+    if(status!=='pending')return Promise.resolve(status);
+    return new Promise(resolve=>permissionWaiters.add(resolve));
+  }
+  function publishSessionPermissions(status){
+    state.sessionPermissionStatus=status;
+    for(const resolve of permissionWaiters)resolve(status);
+    permissionWaiters.clear();
+    if(status==='ready')document.dispatchEvent(new CustomEvent('mantto:permissions-updated'));
+  }
   function resetPermissionState(){
     state.permissionEpoch+=1;
     state.sessionPermissionsReady=false;
+    state.sessionPermissionStatus='pending';
     state.catalog=[];
     state.permissions.clear();
     state.permissionStates.clear();
@@ -437,14 +455,25 @@
     applySidebar({redirectUnauthorized:false});
     renderLauncher();
   }
-  async function reloadPermissions(){
+  async function reloadPermissions(options={}){
     lockSidebarUntilPermissionsLoad();
-    if(!await loadSessionPermissions())return false;
-    applySidebar();
-    applyActionPermissions(document);
-    renderLauncher();
-    document.dispatchEvent(new CustomEvent('mantto:permissions-updated'));
-    return true;
+    const epoch=state.permissionEpoch;
+    try{
+      if(!await loadSessionPermissions()||epoch!==state.permissionEpoch)return false;
+      applySidebar({redirectUnauthorized:options.redirectUnauthorized!==false});
+      applyActionPermissions(document);
+      renderLauncher();
+      publishSessionPermissions('ready');
+      return true;
+    }catch(error){
+      // Una respuesta tardia, incluso fallida, no invalida la sesion nueva.
+      if(epoch!==state.permissionEpoch)return false;
+      resetPermissionState();
+      applySidebar({redirectUnauthorized:false});
+      renderLauncher();
+      publishSessionPermissions('error');
+      throw error;
+    }
   }
   function observePermissionControls(){
     if(state.permissionObserver||!document.body||typeof MutationObserver!=='function')return;
@@ -477,54 +506,47 @@
     state.ready=true;
     bindHeader();
     bindBanner();
-    lockSidebarUntilPermissionsLoad();
     try{
-      if(!await loadSessionPermissions())return;
-      applySidebar();
-      applyActionPermissions(document);
+      // Durante el arranque el router conserva el destino y decide con el
+      // catalogo confirmado si debe mostrar el modulo o acceso restringido.
+      if(!await reloadPermissions({redirectUnauthorized:false}))return;
       observePermissionControls();
-      renderLauncher();
       renderBanner();
-      if(allowed())await loadViewerUsers();
     }catch(error){
       console.error('[Permisos de sesión]',error);
       state.ready=false;
-      resetPermissionState();
-      applySidebar({redirectUnauthorized:false});
-      renderLauncher();
       renderBanner();
+      return;
+    }
+    // La lista auxiliar del visor no forma parte de la autorizacion de inicio.
+    if(allowed()){
+      try{await loadViewerUsers();}
+      catch(error){console.error('[Usuarios del visor]',error);}
     }
   }
   document.addEventListener('mantto:auth-ready',()=>{
     if(!state.ready)return init();
-    return reloadPermissions().catch(error=>{
-      console.error('[Permisos de sesión]',error);
-      resetPermissionState();
-      applySidebar({redirectUnauthorized:false});
-    });
+    return reloadPermissions().catch(error=>console.error('[Permisos de sesión]',error));
   });
-  document.addEventListener('mantto:logout',()=>{
+  function closePermissionSession(){
     state.ready=false;
     lockSidebarUntilPermissionsLoad();
-  });
+    publishSessionPermissions('cancelled');
+  }
+  document.addEventListener('mantto:logout',closePermissionSession);
+  document.addEventListener('mantto:session-expired',closePermissionSession);
   document.addEventListener('mantto:view-user-changed',async()=>{
-    let permissionsConfirmed=true;
-    lockSidebarUntilPermissionsLoad();
-    try{if(!await loadSessionPermissions())return;}catch(error){
-      permissionsConfirmed=false;
-      console.error('[Permisos de sesión]',error);
-      resetPermissionState();
-    }
-    renderLauncher();
+    try{await reloadPermissions();}
+    catch(error){console.error('[Permisos de sesión]',error);}
     renderBanner();
-    applySidebar({redirectUnauthorized:permissionsConfirmed});
-    applyActionPermissions(document);
   });
   window.ManttoPermissions={
     can,
     canAny,
     state:permissionState,
     canNavigate,
+    sessionPermissionStatus,
+    awaitSessionPermissions,
     reload:reloadPermissions,
     apply:applyActionPermissions
   };

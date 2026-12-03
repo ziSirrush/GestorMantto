@@ -1351,6 +1351,23 @@
     return showPlaceholder(route, payload);
   }
 
+  // La restauracion de ruta espera el catalogo real, no un temporizador.
+  // No cargar ni inicializar el modulo protegido durante la espera.
+  function showStartupPermissions(route,status){
+    const view=activateViewById('view-placeholder');
+    if(view){
+      if(status==='pending'){
+        view.innerHTML='<div class="placeholder"><div class="auth-bootstrap-card" role="status" aria-live="polite"><span aria-hidden="true" class="auth-bootstrap-spinner"></span><span>Validando permisos...</span></div></div>';
+      }else if(status==='denied'){
+        view.innerHTML='<div class="placeholder"><div class="card placeholder-card construction-card"><h1>Acceso restringido</h1><p>No tienes permiso para este módulo.</p></div></div>';
+      }else{
+        view.innerHTML='<div class="placeholder"><div class="card placeholder-card construction-card"><h1>No fue posible validar los permisos</h1><p>Recarga la pantalla para volver a intentarlo. Si el problema continúa, informa a Soporte.</p></div></div>';
+      }
+    }
+    setActiveSide('');
+    updateContext(route,status==='pending'?'Validando permisos de sesión':status==='denied'?'Acceso restringido':'Permisos de sesión no disponibles');
+  }
+
   // Proteccion opt-in para formularios; las demas rutas conservan su flujo.
   function checkBeforeLeave(route,payload){
     if(currentRoute === route && payloadKey(currentPayload) === payloadKey(payload)) return true;
@@ -1391,6 +1408,35 @@
     currentPayload = nextPayload;
     saveCurrentRoute();
     syncBrowserHistory(currentRoute, currentPayload, !!options.replace || same, 0);
+
+    const permissions=window.ManttoPermissions;
+    if(navigationType==='refresh'&&window.ManttoAuth&&typeof permissions?.awaitSessionPermissions==='function'){
+      // El evento auth-ready tambien inicia user-viewer. Ceder un microturno
+      // permite registrar la peticion de la sesion actual antes de esperar.
+      await Promise.resolve();
+      if(sequence!==navigationSequence)return false;
+      if(permissions.sessionPermissionStatus()==='pending')showStartupPermissions(currentRoute,'pending');
+      let status=await permissions.awaitSessionPermissions();
+      // Si cambia el alcance antes de continuar, esperar el nuevo catalogo.
+      while(sequence===navigationSequence&&permissions.sessionPermissionStatus()==='pending'){
+        status=await permissions.awaitSessionPermissions();
+      }
+      if(sequence!==navigationSequence||status==='cancelled')return false;
+      const cachedOffline=(currentRoute==='offline-configuracion'&&permissions.canNavigate(currentRoute)===true)
+        ||window.ManttoOfflineNavigation?.canOpenRouteOffline?.(currentRoute)===true;
+      if(status!=='ready'&&currentRoute!=='home'&&!cachedOffline){
+        showStartupPermissions(currentRoute,'error');
+        return false;
+      }
+      if(status==='ready'){
+        const sidebarEntry=Array.from(document.querySelectorAll('.side-item[data-permission]'))
+          .find(item=>item.dataset.route===currentRoute);
+        if(sidebarEntry&&permissions.canNavigate(currentRoute)!==true){
+          showStartupPermissions(currentRoute,'denied');
+          return false;
+        }
+      }
+    }
 
     try{
       await ensureRouteModule(currentRoute);
@@ -1702,8 +1748,9 @@
   document.addEventListener('mantto:logout',function(){ window.ManttoRouter.reset(); });
   document.addEventListener('mantto:session-expired',function(){ window.ManttoRouter.reset(); });
   document.addEventListener('DOMContentLoaded', function(){
+    // Con autenticacion, solo auth-ready habilita la restauracion.
+    // El modo sin autenticacion conserva su arranque previo.
     if(!window.ManttoAuth) window.setTimeout(restoreInitialRoute, 0);
-    else window.setTimeout(function(){ if(!initialRouteRestored) restoreInitialRoute(); }, 800);
   });
   document.addEventListener('mantto:auth-ready', restoreInitialRoute);
 })();

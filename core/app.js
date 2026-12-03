@@ -871,7 +871,8 @@
     if(window.__MANTTO_APP_READY__) return;
     window.__MANTTO_APP_READY__ = true;
     const activeRoute=window.ManttoRouter&&window.ManttoRouter.getCurrent?window.ManttoRouter.getCurrent().route:'home';
-    if(window.ManttoHome) window.ManttoHome.init({loadData:activeRoute==='home'});
+    const permissionsReady=typeof window.ManttoPermissions?.sessionPermissionStatus!=='function'||window.ManttoPermissions.sessionPermissionStatus()==='ready';
+    if(window.ManttoHome) window.ManttoHome.init({loadData:activeRoute==='home'&&permissionsReady});
     bindHomeHoyPermission_gnral();
     bindCobranzaCorEstadosCuenta_cor();
     bindCustomerExperienceDashboard_cor();
