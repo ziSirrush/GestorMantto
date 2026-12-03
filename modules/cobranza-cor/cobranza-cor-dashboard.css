@@ -38,3 +38,8 @@
 @media(max-width:480px){.ccor-ds-kpis{grid-template-columns:1fr 1fr;gap:8px}.ccor-ds-kpi{padding:12px}.ccor-ds-donut-layout{grid-template-columns:1fr;justify-items:center}.ccor-ds-legend{width:100%}.ccor-ds-bar-row{grid-template-columns:65px minmax(25px,1fr) minmax(85px,auto)}}
 .ccor-ds-currency-block{display:grid;gap:14px;min-width:0}
 .ccor-ds-currency-title{margin:8px 0 0;color:var(--ccor-navy);font-size:18px;font-weight:800}
+.ccor-ds-currency-block[hidden]{display:none!important}
+.ccor-ds-status[data-loading="true"]{display:flex;align-items:center;gap:8px}
+.ccor-ds-status[data-loading="true"]::before{content:"";width:16px;height:16px;flex:none;border:2px solid #d8e4f1;border-top-color:var(--ccor-blue,#0b66c3);border-radius:50%;animation:ccor-ds-spin .75s linear infinite}
+@keyframes ccor-ds-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.ccor-ds-status[data-loading="true"]::before{animation:none}}

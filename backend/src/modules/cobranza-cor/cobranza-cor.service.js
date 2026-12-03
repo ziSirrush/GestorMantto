@@ -1747,8 +1747,12 @@ function consolidarHitosEstadoCuenta_cor({ sourceRows, facturaRows, pagoRows, re
 async function dashboard_cor(query = {}, informationAccess) {
   const ds = require('./cobranza-cor-dashboard.domain');
   const visibleUserIds = resolveVisibleUserIds_cor(informationAccess);
-  const moneda = String(query.moneda ?? 'MXN').trim().toUpperCase();
-  if (!ds.CURRENCY_FILTERS_COR.includes(moneda)) throw httpError(400, 'Moneda no soportada.');
+  const localSnapshot = query.vista === 'local';
+  if (query.vista != null && !localSnapshot) throw httpError(400, 'Vista no soportada.');
+  const moneda = String(query.moneda ?? (localSnapshot ? 'TODAS' : 'MXN')).trim().toUpperCase();
+  if (!ds.CURRENCY_FILTERS_COR.includes(moneda) || (localSnapshot && moneda !== 'TODAS')) {
+    throw httpError(400, 'Moneda no soportada para esta vista.');
+  }
   const fechaCorte = ds.today_cor();
   if (query.fecha_corte != null && String(query.fecha_corte) !== fechaCorte) {
     throw httpError(400, 'Solo esta disponible el saldo al corte actual.');
@@ -1800,7 +1804,9 @@ async function dashboard_cor(query = {}, informationAccess) {
         rowsByProject.set(k,detail.detailRows);
       }
     }
-    const result=ds.buildDashboard_cor({projects,rowsByProject,moneda,fechaCorte});
+    const result=localSnapshot
+      ? ds.buildDashboardSnapshot_cor({projects,rowsByProject,fechaCorte})
+      : ds.buildDashboard_cor({projects,rowsByProject,moneda,fechaCorte});
     await connection.commit();
     readTransaction=false;
     return {

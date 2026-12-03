@@ -55,9 +55,11 @@ function catalog_cor(projects){
       .sort((a,b)=>(a.proyecto||a.ppns).localeCompare(b.proyecto||b.ppns,'es')||a.ppns.localeCompare(b.ppns))
   };
 }
-function top_cor(map){
-  return [...map.values()].sort((a,b)=>b.cents-a.cents||a.label.localeCompare(b.label,'es'))
-    .slice(0,10).map(({cents,...row})=>({...row,importe:cents/100}));
+function top_cor(map,limit=10){
+  const rows=[...map.values()].sort((a,b)=>b.cents-a.cents||a.label.localeCompare(b.label,'es')
+    ||String(a.ppns||'').localeCompare(String(b.ppns||''),'es')
+    ||String(a.hito||'').localeCompare(String(b.hito||''),'es'));
+  return (limit===null?rows:rows.slice(0,limit)).map(({cents,...row})=>({...row,importe:cents/100}));
 }
 function emptyCurrency_cor(){
   return {
@@ -67,7 +69,7 @@ function emptyCurrency_cor(){
     quality:{sin_moneda:0,sin_importe:0,hitos_con_saldo:0,hitos_sin_fecha:0,proyectos_con_saldo:0}
   };
 }
-function buildDashboard_cor({projects,rowsByProject,moneda,fechaCorte}){
+function buildDashboard_cor({projects,rowsByProject,moneda,fechaCorte,rankLimit=10}){
   const cut=stamp_cor(fechaCorte);
   if(cut===null||!CURRENCY_FILTERS_COR.includes(moneda)) throw new TypeError('Moneda o fecha de corte invalida.');
   const all=moneda===ALL_CURRENCIES_COR;
@@ -127,13 +129,13 @@ function buildDashboard_cor({projects,rowsByProject,moneda,fechaCorte}){
   if(!all){
     const bucket=buckets.get(moneda);
     bucket.quality.sin_moneda=quality.sin_moneda;
-    return finishCurrency_cor(bucket,moneda,fechaCorte);
+    return finishCurrency_cor(bucket,moneda,fechaCorte,rankLimit);
   }
   // Solo conteos son globales; los importes existen exclusivamente por moneda.
   return {moneda,fecha_corte:fechaCorte,calidad:quality,
-    desglose_monedas:[...buckets].map(([c,bucket])=>finishCurrency_cor(bucket,c,fechaCorte))};
+    desglose_monedas:[...buckets].map(([c,bucket])=>finishCurrency_cor(bucket,c,fechaCorte,rankLimit))};
 }
-function finishCurrency_cor(bucket,moneda,fechaCorte){
+function finishCurrency_cor(bucket,moneda,fechaCorte,rankLimit){
   const {summary,aging,topDebtors,topHitos,quality}=bucket;
   if(summary.total!==add_cor(add_cor(summary.corriente,summary.vencido),summary.sin_fecha)||
      summary.vencido!==[...aging.values()].reduce(add_cor,0))throw new Error('Inconsistencia de saldos del dashboard.');
@@ -141,7 +143,24 @@ function finishCurrency_cor(bucket,moneda,fechaCorte){
     moneda,fecha_corte:fechaCorte,
     kpis:Object.fromEntries(Object.entries(summary).map(([k,v])=>[k,v/100])),
     anejamiento:[...aging].map(([rango,v])=>({rango,importe:v/100})),
-    top_deudores:top_cor(topDebtors),top_hitos:top_cor(topHitos),calidad:quality
+    top_deudores:top_cor(topDebtors,rankLimit),top_hitos:top_cor(topHitos,rankLimit),calidad:quality
   };
 }
-module.exports={CURRENCIES_COR,ALL_CURRENCIES_COR,CURRENCY_FILTERS_COR,key_cor,today_cor,daysOverdue_cor,filterProjects_cor,catalog_cor,buildDashboard_cor};
+// Resumen minimo autorizado, nunca facturas, pagos, usuarios o filas crudas.
+function buildDashboardSnapshot_cor({projects,rowsByProject,fechaCorte}){
+  const proyectos_resumen=projects.map(project=>{
+    const result=buildDashboard_cor({projects:[project],rowsByProject,moneda:ALL_CURRENCIES_COR,fechaCorte,rankLimit:null});
+    return {
+      ppns:clean_cor(project.ppns),proyecto:clean_cor(project.proyecto),cliente:clean_cor(project.cliente),
+      supervisor:clean_cor(project.supervisor),asesor:clean_cor(project.asesor),sin_moneda:result.calidad.sin_moneda,
+      monedas:result.desglose_monedas.map(b=>({
+        moneda:b.moneda,kpis:b.kpis,anejamiento:b.anejamiento,
+        calidad:{sin_importe:b.calidad.sin_importe,hitos_con_saldo:b.calidad.hitos_con_saldo,hitos_sin_fecha:b.calidad.hitos_sin_fecha},
+        // Sin truncar: un hito fuera de varios top 10 puede entrar al ranking combinado.
+        hitos:b.top_hitos.map(({hito,importe})=>({hito,importe}))
+      }))
+    };
+  });
+  return {moneda:ALL_CURRENCIES_COR,fecha_corte:fechaCorte,version_snapshot:1,proyectos_resumen};
+}
+module.exports={CURRENCIES_COR,ALL_CURRENCIES_COR,CURRENCY_FILTERS_COR,key_cor,today_cor,daysOverdue_cor,filterProjects_cor,catalog_cor,buildDashboard_cor,buildDashboardSnapshot_cor};

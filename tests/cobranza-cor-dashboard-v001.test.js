@@ -100,3 +100,14 @@ test('TODAS: el filtro de proyectos se mantiene y el conteo global es unico',()=
   const filtered=ds.buildDashboard_cor({projects:ds.filterProjects_cor(projects,{cliente:'Cliente B'}),rowsByProject,moneda:'TODAS',fechaCorte:'2026-12-03'});
   assert.deepEqual(filtered.desglose_monedas.map(x=>x.kpis.total),[0,0,100]);
 });
+
+test('snapshot local: solo agregados, tres monedas y ranking completo por proyecto',()=>{
+  const rows=Array.from({length:15},(_,i)=>row({id_fuente_cor:i+1,condicion:'Hito '+i,pendiente_calculado:i+1,fecha_pago:'2026-01-01',factura:'NO_EXPORTAR'}));
+  const r=ds.buildDashboardSnapshot_cor({projects:[{...project,administrativo:'NO_EXPORTAR'}],rowsByProject:new Map([['P1',rows]]),fechaCorte:'2026-12-03'});
+  assert.equal(r.version_snapshot,1);assert.equal(r.moneda,'TODAS');
+  assert.equal(r.proyectos_resumen[0].monedas[0].kpis.total,120);
+  assert.equal(r.proyectos_resumen[0].monedas[0].hitos.length,15);
+  assert.equal(r.proyectos_resumen[0].monedas.length,3);
+  assert.equal(JSON.stringify(r).includes('NO_EXPORTAR'),false);
+  assert.equal(JSON.stringify(r).includes('fecha_pago'),false);
+});

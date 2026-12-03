@@ -5,11 +5,12 @@
   const keys=['cliente','ppns','supervisor','asesor','moneda'];
   const ALL_CURRENCIES='TODAS',CURRENCIES=['MXN','USD','EUR'];
   const currencyOptions=(codes=CURRENCIES)=>[[ALL_CURRENCIES,'Todas'],...CURRENCIES.filter(c=>codes.includes(c)).map(c=>[c,c])];
-  const emptyFilters=()=>({cliente:'',ppns:'',supervisor:'',asesor:'',moneda:'MXN'});
-  const state={root:null,seq:0,identity:'',filters:emptyFilters(),data:null};
+  const emptyFilters=()=>({cliente:'',ppns:'',supervisor:'',asesor:'',moneda:ALL_CURRENCIES});
+  const state={root:null,seq:0,identity:'',filters:emptyFilters(),snapshot:null,views:new Map(),renderedKey:null,view:null,pending:false};
+  const projection=window.ManttoCobranzaCorProyeccion;
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const active=()=>window.ManttoRouter?.getCurrent?.()?.route===ROUTE;
-  const identity=()=>[window.ManttoAuth?.getActorUser?.()?.id_SB,window.ManttoAuth?.getUser?.()?.id_SB].join(':');
+  const identity=()=>window.ManttoHttp?.scopeKey?.()||[window.ManttoAuth?.getActorUser?.()?.id_SB,window.ManttoAuth?.getUser?.()?.id_SB,window.ManttoAuth?.getViewUser?.()?.id_SB].join(':');
   const allowed=()=>window.ManttoPermissions?.canNavigate?.(ROUTE)===true;
   const money=(v,c)=>new Intl.NumberFormat('es-MX',{style:'currency',currency:c,currencyDisplay:'code',minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(v)||0);
   const fmtDate=v=>/^\d{4}-\d{2}-\d{2}$/.test(v||'')?v.slice(8,10)+'/'+v.slice(5,7)+'/'+v.slice(0,4):'—';
@@ -18,7 +19,7 @@
     state.root.innerHTML='<div class="ccor-ec-page ccor-ds-page">'+
       '<section class="ccor-ec-card ccor-ec-hero"><div><p class="ccor-ec-eyebrow">CORELLIAN · COBRANZA</p><h1>Dashboard de Cobranza</h1><p>Saldos contractuales de hitos · moneda original · fuente Aiven</p></div><div class="ccor-ec-hero-actions"><button type="button" class="ccor-ec-btn ccor-ec-btn-primary" data-ds-refresh>Actualizar</button></div></section>'+
       '<section class="ccor-ec-card ccor-ds-filters">'+
-      [['cliente','Cliente'],['ppns','Proyecto'],['supervisor','Supervisor'],['asesor','Vendedor'],['moneda','Moneda']].map(([k,title])=>'<label for="'+id(k)+'">'+title+'<select id="'+id(k)+'" data-ds-filter="'+k+'"><option value="'+(k==='moneda'?'MXN':'')+'">'+(k==='moneda'?'MXN':'Todos')+'</option></select></label>').join('')+
+      [['cliente','Cliente'],['ppns','Proyecto'],['supervisor','Supervisor'],['asesor','Vendedor'],['moneda','Moneda']].map(([k,title])=>'<label for="'+id(k)+'">'+title+'<select id="'+id(k)+'" data-ds-filter="'+k+'"><option value="'+(k==='moneda'?ALL_CURRENCIES:'')+'">'+(k==='moneda'?'Todas':'Todos')+'</option></select></label>').join('')+
       '<label for="ccor-ds-fecha">Fecha de corte actual<input id="ccor-ds-fecha" type="text" readonly value="—"></label>'+
       '<button type="button" class="ccor-ec-btn ccor-ds-reset" data-ds-reset>Limpiar filtros</button></section>'+
       '<div class="ccor-ds-status" role="status" aria-live="polite"></div><div class="ccor-ds-body"></div></div>';
@@ -28,19 +29,20 @@
     const page=state.root.querySelector('.ccor-ds-page');
     page.addEventListener('change',event=>{
       const k=event.target.dataset?.dsFilter;
-      if(!keys.includes(k))return;
+      if(!keys.includes(k)||!active()||!allowed()||state.identity!==identity())return;
       state.filters={...state.filters,[k]:event.target.value};
-      load();
+      applyFilters();
     });
     page.addEventListener('click',event=>{
       const button=event.target.closest('button');
       if(!button)return;
+      if(!active()||!allowed()||state.identity!==identity())return;
       if(button.hasAttribute('data-ds-refresh')){load();return;}
       if(button.hasAttribute('data-ds-reset')){
-        state.filters={...emptyFilters(),moneda:ALL_CURRENCIES};
-        if(state.data)renderFilters(state.data);
+        state.filters=emptyFilters();
+        if(state.snapshot)renderFilters(state.snapshot);
         else keys.forEach(k=>{state.root.querySelector('#'+id(k)).value=state.filters[k];});
-        load();return;
+        applyFilters();return;
       }
       if(button.dataset.dsPpns&&window.ManttoPermissions?.canNavigate?.('cobranza-estados-cuenta')===true)
         window.ManttoRouter.open('cobranza-estados-cuenta',{ppns:button.dataset.dsPpns});
@@ -83,81 +85,115 @@
       (data.length?data.map((r,i)=>'<tr><td>'+(i+1)+'</td>'+(debtors?'<td>'+(clickable?'<button type="button" class="ccor-ds-link" data-ds-ppns="'+esc(r.ppns)+'">'+esc(r.cliente)+'</button>':esc(r.cliente))+'<small>'+esc(r.proyecto)+' · '+esc(r.ppns)+'</small></td>':'')+'<td>'+esc(r.hito)+'</td><td class="ccor-ds-money">'+esc(money(r.importe,c))+'</td></tr>').join(''):'<tr><td colspan="'+(debtors?4:3)+'">Sin saldos pendientes para los filtros seleccionados.</td></tr>')+
       '</tbody></table></div></section>';
   }
-  function validCurrencyBlock(data){
-    return data&&CURRENCIES.includes(data.moneda)&&data.kpis&&data.calidad
-      &&['total','corriente','vencido','sin_fecha'].every(k=>typeof data.kpis[k]==='number'&&Number.isFinite(data.kpis[k]))
-      &&Array.isArray(data.anejamiento)&&Array.isArray(data.top_deudores)&&Array.isArray(data.top_hitos);
-  }
-  function validDashboard(data,selection){
-    if(!data?.ok||data.moneda!==selection||!data.calidad)return false;
-    if(selection!==ALL_CURRENCIES)return validCurrencyBlock(data);
-    const blocks=data.desglose_monedas;
-    return Array.isArray(blocks)&&blocks.length===CURRENCIES.length&&blocks.every(validCurrencyBlock)
-      &&CURRENCIES.every(c=>blocks.some(b=>b.moneda===c));
-  }
   function renderCurrency(data,all){
     const k=data.kpis,c=data.moneda,q=data.calidad;
     const note='<section class="ccor-ec-card ccor-ds-note"><strong>Corte '+esc(fmtDate(data.fecha_corte))+' · '+esc(c)+'</strong>'+
       (!all?'<span>Saldo contractual de hitos activos, sin aditivas ni conversión monetaria. No se reconstruyen saldos históricos.</span>':'')+
       '<span>'+q.hitos_sin_fecha+' hitos con saldo sin fecha; '+q.sin_importe+' sin importe en '+esc(c)+
       (!all?'; '+q.sin_moneda+' registros sin moneda identificada. Los importes sin moneda no se suman.':'.')+'</span></section>';
-    return '<section class="ccor-ds-currency-block" aria-label="Saldos '+esc(c)+'">'+
+    return '<section class="ccor-ds-currency-block" data-ds-currency="'+esc(c)+'" aria-label="Saldos '+esc(c)+'">'+
       (all?'<h2 class="ccor-ds-currency-title">'+esc(c)+'</h2>':'')+
       '<div class="ccor-ds-kpis">'+[['Deuda total','total','navy'],['Corriente','corriente','green'],['Vencido','vencido','red'],['Sin fecha','sin_fecha','muted']].map(([label,key,color])=>'<section class="ccor-ec-card ccor-ds-kpi ccor-ds-'+color+'"><span>'+label+'</span><strong>'+esc(money(k[key],c))+'</strong></section>').join('')+'</div>'+
       note+
       '<div class="ccor-ds-grid">'+donut(k,c)+aging(data.anejamiento,c)+'</div>'+
       '<div class="ccor-ds-grid ccor-ds-rankings">'+rankings(data.top_deudores,c,true)+rankings(data.top_hitos,c,false)+'</div></section>';
   }
-  function render(data){
-    renderFilters(data);
-    const all=data.moneda===ALL_CURRENCIES;
-    const blocks=all?CURRENCIES.map(c=>data.desglose_monedas.find(b=>b.moneda===c)):[data];
+  function status(text,busy=false){
+    const el=state.root?.querySelector('.ccor-ds-status');
+    if(el){el.textContent=text;el.dataset.loading=String(busy);}
+  }
+  function renderView(data){
     state.root.querySelector('.ccor-ds-body').innerHTML=
-      (all?'<section class="ccor-ec-card ccor-ds-note"><strong>Todas las monedas · Corte '+esc(fmtDate(data.fecha_corte))+'</strong><span>Saldo contractual de hitos activos, sin aditivas ni conversión monetaria. No se reconstruyen saldos históricos.</span><span>'+data.calidad.sin_moneda+' registros sin moneda identificada. Los importes sin moneda no se suman.</span></section>':'')+
-      blocks.map(b=>renderCurrency(b,all)).join('');
+      '<section class="ccor-ec-card ccor-ds-note"><strong>Saldos por moneda · Corte '+esc(fmtDate(data.fecha_corte))+'</strong><span>Saldo contractual de hitos activos, sin aditivas ni conversión monetaria. No se reconstruyen saldos históricos.</span><span>'+data.calidad.sin_moneda+' registros sin moneda identificada. Los importes sin moneda no se suman.</span></section>'+
+      data.desglose_monedas.map(b=>renderCurrency(b,true)).join('');
+  }
+  function applyCurrency(){
+    // Solo visibilidad: sin nueva proyeccion ni renderizado de KPIs y graficas.
+    const selection=state.filters.moneda,all=selection===ALL_CURRENCIES;
+    state.root.querySelector('.ccor-ds-body').querySelectorAll('[data-ds-currency]').forEach(node=>{
+      node.hidden=!all&&node.dataset.dsCurrency!==selection;
+    });
+    const q=all?state.view.calidad:state.view.desglose_monedas.find(b=>b.moneda===selection)?.calidad;
+    if(q)status(state.view.proyectos_consultados+' proyectos filtrados · '+q.proyectos_con_saldo+' con saldo '+(all?'en alguna moneda':'en '+selection)+' · datos en memoria');
+  }
+  function applyFilters(){
+    if(!active()||!allowed()||state.identity!==identity()||!state.snapshot||!state.root)return;
+    const k=projection.filterKey(state.filters);
+    if(state.renderedKey!==k){
+      let view=state.views.get(k);
+      if(!view){
+        view=projection.project(state.snapshot,state.filters);
+        if(state.views.size>=12)state.views.delete(state.views.keys().next().value);
+        state.views.set(k,view);
+      }
+      state.view=view;renderView(view);state.renderedKey=k;
+    }
+    applyCurrency();
+  }
+  function dropSnapshot(){
+    state.seq++;state.pending=false;state.snapshot=null;state.views.clear();state.view=null;state.renderedKey=null;
   }
   async function load(){
-    if(!active()||!allowed())return;
-    const seq=++state.seq,user=identity(),root=state.root;
-    const status=root.querySelector('.ccor-ds-status'),body=root.querySelector('.ccor-ds-body');
-    if(!status||!body)return;
-    const valid=()=>seq===state.seq&&active()&&allowed()&&user===identity()&&root===state.root;
-    status.textContent='Consultando saldos en Aiven…';
-    body.innerHTML='';
-    const params=new URLSearchParams();
-    keys.forEach(k=>{if(state.filters[k])params.set(k,state.filters[k]);});
+    if(!active()||!allowed()||state.identity!==identity()||state.pending)return;
+    dropSnapshot();
+    const seq=state.seq,user=identity();
+    state.pending=true;
+    status('Consultando saldos en Aiven…',true);
+    state.root.querySelector('.ccor-ds-body').innerHTML='';
+    // Una sola lectura por alcance. Los filtros de pantalla nunca se envian.
+    const valid=()=>seq===state.seq&&allowed()&&user===identity()&&user===state.identity;
     try{
-      const data=await window.ManttoHttp.get(PATH+'?'+params.toString(),{force:true,cacheTtlMs:0});
+      const data=await window.ManttoHttp.get(PATH+'?moneda=TODAS&vista=local',{force:true,cacheTtlMs:0,dedupe:false,manttoNoDedupe:true});
       if(!valid())return;
-      if(!validDashboard(data,state.filters.moneda))throw new Error('Respuesta no disponible.');
-      state.data=data;render(data);
-      status.textContent=data.proyectos_consultados+' proyectos consultados · '+data.calidad.proyectos_con_saldo+' con saldo '+(data.moneda===ALL_CURRENCIES?'en alguna moneda':'en '+data.moneda);
+      if(!projection.validSnapshot(data))throw new Error('Resumen local no disponible.');
+      state.snapshot=data;
+      if(active()&&state.root){renderFilters(data);applyFilters();}
     }catch(error){
-      if(!valid())return;
-      state.data=null;
-      status.textContent='No fue posible consultar el dashboard. '+(error?.message||'Intenta actualizar.');
+      if(seq!==state.seq||user!==state.identity)return;
+      dropSnapshot();
+      if(active()&&state.root)status('No fue posible consultar el dashboard. '+(error?.message||'Intenta actualizar.'));
+    }finally{
+      if(seq===state.seq)state.pending=false;
     }
   }
   function init(){
-    if(!active()||!allowed())return false;
+    if(!active()||!allowed()||!projection)return false;
     const root=document.getElementById('view-placeholder');
     if(!root)return false;
-    state.seq++;state.root=root;state.identity=identity();state.filters=emptyFilters();state.data=null;
-    shell();load();return true;
+    const user=identity();
+    if(state.identity!==user){dropSnapshot();state.identity=user;}
+    state.root=root;state.filters=emptyFilters();state.renderedKey=null;
+    shell();
+    if(state.snapshot){renderFilters(state.snapshot);applyFilters();}
+    else if(state.pending)status('Consultando saldos en Aiven…',true);
+    else load();
+    return true;
   }
   document.addEventListener('mantto:navigation-restore',event=>{
     if(event.detail?.route!==ROUTE||!active()||!allowed()||state.identity!==identity())return;
     const saved=event.detail.context?.controls||{},next=emptyFilters();
     keys.forEach(k=>{const value=saved['id:'+id(k)]?.value;if(typeof value==='string')next[k]=value||next[k];});
+    if(![ALL_CURRENCIES,...CURRENCIES].includes(next.moneda))next.moneda=ALL_CURRENCIES;
     if(keys.every(k=>next[k]===state.filters[k]))return;
-    state.filters=next;if(state.data)renderFilters(state.data);load();
+    state.filters=next;if(state.snapshot)renderFilters(state.snapshot);applyFilters();
   });
   function clear(){
-    state.seq++;state.data=null;state.filters=emptyFilters();
-    if(state.root&&active())state.root.innerHTML='';
+    dropSnapshot();state.filters=emptyFilters();state.identity='';
+    if(state.root?.querySelector('.ccor-ds-page'))state.root.innerHTML='';
     state.root=null;
+  }
+  function invalidateAndReload(){
+    clear();
+    if(active()&&allowed())init();
   }
   document.addEventListener('mantto:view-user-changed',clear);
   document.addEventListener('mantto:session-expired',clear);
+  document.addEventListener('mantto:logout',clear);
+  document.addEventListener('mantto:auth-ready',clear);
+  document.addEventListener('mantto:permissions-updated',invalidateAndReload);
+  document.addEventListener('mantto:data-mutated',event=>{
+    const path=String(event.detail?.path||'');
+    if(/^\/api\/(?:cobranza-cor|panel-control|usuarios|roles|permisos)(?:\/|\?|$)/i.test(path))invalidateAndReload();
+  });
   window.ManttoCobranzaCorDashboard=Object.freeze({init,refresh:load});
 })();
