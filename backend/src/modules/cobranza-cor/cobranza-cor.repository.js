@@ -391,6 +391,11 @@ async function getEstadoCuentaByPpns_cor(connection, ppns, visibleUserIds = null
 }
 
 async function listFuenteEstadoCuenta_cor(connection, ppns) {
+  const keys = Array.isArray(ppns) ? ppns : [ppns];
+  if (!keys.length) return [];
+  const match = Array.isArray(ppns)
+    ? `${normalizedKeySql_cor('f.id_proyecto_origen')} IN (${keys.map(() => normalizedKeySql_cor('?')).join(', ')})`
+    : `${normalizedKeySql_cor('f.id_proyecto_origen')} = ${normalizedKeySql_cor('?')}`;
   const [rows] = await connection.query(
     `SELECT
        f.id_fuente_cor,
@@ -424,9 +429,9 @@ async function listFuenteEstadoCuenta_cor(connection, ppns) {
      FROM ${TABLES_COR.fuente} f
      WHERE f.activo = 1
        AND ${usablePpnsSql_cor('f.id_proyecto_origen')}
-       AND ${normalizedKeySql_cor('f.id_proyecto_origen')} = ${normalizedKeySql_cor('?')}
+       AND ${match}
      ORDER BY COALESCE(f.orden_hito, 2147483647) ASC, f.id_fuente_cor ASC`,
-    [ppns]
+    keys
   );
   return rows;
 }
@@ -613,6 +618,11 @@ function facturaSelectSql_cor() {
 }
 
 async function listFacturasEstadoCuenta_cor(connection, ppns) {
+  const keys = Array.isArray(ppns) ? ppns : [ppns];
+  if (!keys.length) return [];
+  const match = Array.isArray(ppns)
+    ? `${normalizedKeySql_cor('cf.ppns')} IN (${keys.map(() => normalizedKeySql_cor('?')).join(', ')})`
+    : `${normalizedKeySql_cor('cf.ppns')} = ${normalizedKeySql_cor('?')}`;
   const [rows] = await connection.query(
     `SELECT${facturaSelectSql_cor()}
        FROM ${TABLES_COR.facturas} cf
@@ -623,12 +633,12 @@ async function listFacturasEstadoCuenta_cor(connection, ppns) {
          ON cf.tipo_concepto = 'ADITIVA'
         AND a.id_aditiva_cor = cf.id_aditiva_cor
       WHERE cf.activo = 1
-        AND ${normalizedKeySql_cor('cf.ppns')} = ${normalizedKeySql_cor('?')}
+        AND ${match}
       ORDER BY
         CASE cf.tipo_concepto WHEN 'HITO' THEN 1 WHEN 'ADITIVA' THEN 2 ELSE 9 END,
         COALESCE(f.orden_hito, 2147483647) ASC,
         cf.id_factura_cor ASC`,
-    [ppns]
+    keys
   );
   return rows;
 }

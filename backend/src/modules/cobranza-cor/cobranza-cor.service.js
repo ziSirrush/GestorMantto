@@ -14,6 +14,7 @@ const ROUTES_COR = Object.freeze({
   carga_fuente: '/api/cobranza-cor/carga/fuente',
   carga_aditivas: '/api/cobranza-cor/carga/aditivas',
   carga_facturas: '/api/cobranza-cor/carga/facturas',
+  dashboard: '/api/cobranza-cor/dashboard',
   estados_cuenta: '/api/cobranza-cor/estados-cuenta',
   estado_cuenta_detalle: '/api/cobranza-cor/estados-cuenta/:ppns',
   estado_cuenta_crear_catalogo: '/api/cobranza-cor/estados-cuenta/crear-nuevo/catalogo',
@@ -1708,6 +1709,113 @@ function normalizeFacturaMutation_cor(payload) {
   };
 }
 
+function consolidarHitosEstadoCuenta_cor({ sourceRows, facturaRows, pagoRows, relacionPagoRows, movimientos, manual, manualIntegration }) {
+  // Incluir los contramovimientos negativos en el neto. Las referencias de
+  // fechas (solo movimientos vigentes) son un conjunto separado del calculo.
+  const paymentMaps = buildPaymentMaps_cor(facturaRows, manual ? movimientos : relacionPagoRows, manual);
+  const facturas = paymentMaps.facturaGroups.map(group => {
+    const serialized = serializeFacturaGroup_cor(group);
+    return manual ? manualIntegration.invoiceFields_cor(serialized, group.row) : serialized;
+  });
+  const refs = manual ? manualIntegration.dateReferences_cor(movimientos) : { payments: pagoRows, relations: relacionPagoRows };
+  // En modo manual no recuperar fechas antiguas de Fuente tras una reversion.
+  const paymentSourceRows = manual ? sourceRows.map(item => ({ ...item, fecha_pago: null })) : sourceRows;
+  const paymentDetailsByHito = buildPaymentDetailsByHito_cor(
+    paymentSourceRows,
+    paymentMaps.facturaGroups,
+    refs.payments,
+    refs.relations,
+    manual
+  );
+  const serializedRows = attachPaymentDetailsToHitos_cor(
+    paymentSourceRows.map((item) => {
+      const id = integerOrNull_cor(item.id_fuente_cor);
+      return serializeFuenteEstadoCuenta_cor(
+        item,
+        paymentMaps.aplicadoPorHito.get(id) || 0,
+        paymentMaps.hitosHistoricosSinRelacion.has(id)
+      );
+    }),
+    paymentDetailsByHito
+  );
+  const physicalRows = attachFacturaRefsToHitos_cor(serializedRows, facturas);
+  const detailRows = rollupPartialHitos_cor(physicalRows, paymentDetailsByHito);
+  const summary = buildEstadoCuentaSummary_cor(detailRows);
+  return { facturas, physicalRows, detailRows, summary };
+}
+
+async function dashboard_cor(query = {}, informationAccess) {
+  const ds = require('./cobranza-cor-dashboard.domain');
+  const visibleUserIds = resolveVisibleUserIds_cor(informationAccess);
+  const moneda = String(query.moneda ?? 'MXN').trim().toUpperCase();
+  if (!ds.CURRENCIES_COR.includes(moneda)) throw httpError(400, 'Moneda no soportada.');
+  const fechaCorte = ds.today_cor();
+  if (query.fecha_corte != null && String(query.fecha_corte) !== fechaCorte) {
+    throw httpError(400, 'Solo esta disponible el saldo al corte actual.');
+  }
+  const filtros = Object.fromEntries(['cliente','ppns','supervisor','asesor'].map(k=>[k,cleanText_cor(query[k],200)]));
+  const connection = await repository.getConnection_cor();
+  let readTransaction = false;
+  try {
+    const manual = await manualMode_cor(connection);
+    const manualIntegration = manual ? require('./cobranza-cor-pagos-manuales.integration') : null;
+    await connection.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    await connection.query('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY');
+    readTransaction = true;
+    const allProjects = (await repository.listEstadosCuenta_cor(connection, {}, visibleUserIds)).map(serializeEstadoCuentaMain_cor);
+    const projects = ds.filterProjects_cor(allProjects, filtros);
+    const rowsByProject = new Map();
+    const group = (rows,field) => {
+      const map=new Map();
+      for(const row of rows){
+        const key=ds.key_cor(row[field]);
+        if(!map.has(key))map.set(key,[]);
+        map.get(key).push(row);
+      }
+      return map;
+    };
+    // Un lote de PPNS autorizados, no una solicitud ni consulta por proyecto.
+    for(let i=0;i<projects.length;i+=BATCH_SIZE){
+      const batch=projects.slice(i,i+BATCH_SIZE);
+      const keys=batch.map(p=>p.ppns);
+      const [sourceRows,facturaRows,pagoRows,relacionPagoRows]=await Promise.all([
+        repository.listFuenteEstadoCuenta_cor(connection,keys),
+        repository.listFacturasEstadoCuenta_cor(connection,keys),
+        manual?Promise.resolve([]):pagosRepository.listPagosEstadoCuenta_cor(connection,keys),
+        manual?Promise.resolve([]):pagosRepository.listRelacionesEstadoCuenta_cor(connection,keys)
+      ]);
+      const movimientos=manual?await manualIntegration.listMovements_cor(connection,keys):[];
+      const sourceByProject=group(sourceRows,'id_proyecto_origen');
+      const facturaByProject=group(facturaRows,'ppns');
+      const pagosByProject=group(pagoRows,'ppns');
+      const relacionesByProject=group(relacionPagoRows,'ppns');
+      const movimientosByProject=group(movimientos,'ppns');
+      for(const project of batch){
+        const k=ds.key_cor(project.ppns);
+        const detail=consolidarHitosEstadoCuenta_cor({
+          sourceRows:sourceByProject.get(k)||[],facturaRows:facturaByProject.get(k)||[],
+          pagoRows:pagosByProject.get(k)||[],relacionPagoRows:relacionesByProject.get(k)||[],
+          movimientos:movimientosByProject.get(k)||[],manual,manualIntegration
+        });
+        rowsByProject.set(k,detail.detailRows);
+      }
+    }
+    const result=ds.buildDashboard_cor({projects,rowsByProject,moneda,fechaCorte});
+    await connection.commit();
+    readTransaction=false;
+    return {
+      ok:true,source:'aiven',domain:'CORELLIAN',route:ROUTES_COR.dashboard,
+      scope_aplicado:visibleUserIds===null?'DOMINIO_COMPLETO':'USUARIOS_VISIBLES',
+      catalogos:ds.catalog_cor(allProjects),monedas:[...ds.CURRENCIES_COR],filtros,
+      proyectos_consultados:projects.length,
+      base:'SALDO_CONTRACTUAL_HITOS',historico_disponible:false,
+      pagos_manuales:manual,...result
+    };
+  }finally{
+    try{if(readTransaction)await connection.rollback();}finally{connection.release();}
+  }
+}
+
 async function listarEstadosCuenta_cor(query = {}, informationAccess) {
   const filters = normalizeEstadosCuentaFilters_cor(query);
   const visibleUserIds = resolveVisibleUserIds_cor(informationAccess);
@@ -1756,38 +1864,10 @@ async function detalleEstadoCuenta_cor(ppnsValue, informationAccess) {
       manual ? Promise.resolve([]) : pagosRepository.listRelacionesEstadoCuenta_cor(connection, project.ppns)
     ]);
     const movimientos = manual ? await manualIntegration.listMovements_cor(connection, project.ppns) : [];
-    // Incluir los contramovimientos negativos en el neto. Las referencias de
-    // fechas (solo movimientos vigentes) son un conjunto separado del calculo.
-    const paymentMaps = buildPaymentMaps_cor(facturaRows, manual ? movimientos : relacionPagoRows, manual);
-    const facturas = paymentMaps.facturaGroups.map(group => {
-      const serialized = serializeFacturaGroup_cor(group);
-      return manual ? manualIntegration.invoiceFields_cor(serialized, group.row) : serialized;
+    const { facturas, physicalRows, detailRows, summary } = consolidarHitosEstadoCuenta_cor({
+      sourceRows, facturaRows, pagoRows, relacionPagoRows, movimientos, manual, manualIntegration
     });
-    const refs = manual ? manualIntegration.dateReferences_cor(movimientos) : { payments: pagoRows, relations: relacionPagoRows };
     const puedeEditar = manual && await manualIntegration.canEdit_cor({ actor: informationAccess?.actor_user_id, informationAccess, connection });
-    // En modo manual no recuperar fechas antiguas de Fuente tras una reversion.
-    const paymentSourceRows = manual ? sourceRows.map(item => ({ ...item, fecha_pago: null })) : sourceRows;
-    const paymentDetailsByHito = buildPaymentDetailsByHito_cor(
-      paymentSourceRows,
-      paymentMaps.facturaGroups,
-      refs.payments,
-      refs.relations,
-      manual
-    );
-    const serializedRows = attachPaymentDetailsToHitos_cor(
-      paymentSourceRows.map((item) => {
-        const id = integerOrNull_cor(item.id_fuente_cor);
-        return serializeFuenteEstadoCuenta_cor(
-          item,
-          paymentMaps.aplicadoPorHito.get(id) || 0,
-          paymentMaps.hitosHistoricosSinRelacion.has(id)
-        );
-      }),
-      paymentDetailsByHito
-    );
-    const physicalRows = attachFacturaRefsToHitos_cor(serializedRows, facturas);
-    const detailRows = rollupPartialHitos_cor(physicalRows, paymentDetailsByHito);
-    const summary = buildEstadoCuentaSummary_cor(detailRows);
     if (readTransaction) { await connection.commit(); readTransaction = false; }
     return {
       ok: true,
@@ -2953,6 +3033,7 @@ function getAdeudosContractuales_cor() {
 
 module.exports = {
   ROUTES_COR,
+  dashboard_cor,
   cargarFuente_cor,
   cargarAditivas_cor,
   cargarFacturas_cor,

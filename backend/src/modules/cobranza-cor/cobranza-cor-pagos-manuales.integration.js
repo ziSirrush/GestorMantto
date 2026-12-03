@@ -69,15 +69,19 @@ function handler_cor(action) {
   };
 }
 async function listMovements_cor(connection, ppns) {
+  const batch=Array.isArray(ppns);
+  const keys=batch?ppns:[ppns];
+  if(!keys.length)return [];
+  const match=batch?`UPPER(TRIM(f.ppns)) IN (${keys.map(()=> 'UPPER(TRIM(?))').join(', ')})`:'UPPER(TRIM(f.ppns)) = UPPER(TRIM(?))';
   const [rows] = await connection.query(
-    `SELECT r.id_rel_pago, r.id_factura_cor, r.importe_aplicado,
+    `SELECT ${batch?'f.ppns, ':''}r.id_rel_pago, r.id_factura_cor, r.importe_aplicado,
             DATE_FORMAT(r.fecha_pago, '%Y-%m-%d') AS fecha_pago,
             r.estatus_pago, r.moneda, r.tipo_cambio, r.importe_mxn,
             r.id_rel_pago_origen, r.origen_registro, f.factura
        FROM cobranza_rel_pagos r
        JOIN cobranza_facturas_cor f ON f.id_factura_cor = r.id_factura_cor
-      WHERE f.activo = 1 AND UPPER(TRIM(f.ppns)) = UPPER(TRIM(?))
-      ORDER BY r.fecha_pago, r.id_rel_pago`, [ppns]
+      WHERE f.activo = 1 AND ${match}
+      ORDER BY r.fecha_pago, r.id_rel_pago`, keys
   );
   const reversed = new Set(rows.filter(r => r.id_rel_pago_origen != null).map(r => String(r.id_rel_pago_origen)));
   return rows.map(row => ({

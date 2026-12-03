@@ -107,6 +107,21 @@ async function updatePagoIfChanged_cor(connection, idPago, record) {
 }
 
 async function listPagosEstadoCuenta_cor(connection, ppns) {
+  if (Array.isArray(ppns)) {
+    if (!ppns.length) return [];
+    const [rows] = await connection.query(
+      `SELECT scope.ppns, p.id_pago_cor, p.no_factura, NULLIF(TRIM(p.id_pp), '') AS id_pp,
+              p.complemento_pago, DATE_FORMAT(p.fecha_complemento_pago, '%Y-%m-%d') AS fecha_pago,
+              p.importe_complemento_pago
+         FROM ${TABLE_PAGOS_COR} p
+         JOIN (SELECT DISTINCT ${normalizedProjectKeySql_cor('fuente.id_proyecto_origen')} AS ppns,
+                       ${normalizedProjectKeySql_cor('fuente.proyecto')} AS project_key
+                 FROM ${TABLE_FUENTE_COR} fuente
+                WHERE fuente.activo = 1 AND ${normalizedProjectKeySql_cor('fuente.id_proyecto_origen')} IN (${ppns.map(() => normalizedProjectKeySql_cor('?')).join(', ')})) scope
+           ON scope.project_key = ${normalizedProjectKeySql_cor('p.id_pp')}
+        ORDER BY scope.ppns, p.id_pago_cor ASC`, ppns);
+    return rows;
+  }
   const [rows] = await connection.query(
     `SELECT p.id_pago_cor,
             p.no_factura,
@@ -129,6 +144,21 @@ async function listPagosEstadoCuenta_cor(connection, ppns) {
 }
 
 async function listRelacionesEstadoCuenta_cor(connection, ppns) {
+  if (Array.isArray(ppns)) {
+    if (!ppns.length) return [];
+    const [rows] = await connection.query(
+      `SELECT f.ppns, r.id_factura_cor, r.id_pago_cor, r.importe_aplicado
+         FROM ${TABLE_REL_PAGOS_COR} r
+         JOIN ${TABLE_FACTURAS_COR} f ON f.id_factura_cor = r.id_factura_cor
+         JOIN ${TABLE_PAGOS_COR} p ON p.id_pago_cor = r.id_pago_cor
+        WHERE f.activo = 1 AND UPPER(TRIM(f.ppns)) IN (${ppns.map(() => 'UPPER(TRIM(?))').join(', ')})
+          AND EXISTS (SELECT 1 FROM ${TABLE_FUENTE_COR} fuente
+                       WHERE fuente.activo = 1
+                         AND ${normalizedProjectKeySql_cor('fuente.id_proyecto_origen')} = ${normalizedProjectKeySql_cor('f.ppns')}
+                         AND ${normalizedProjectKeySql_cor('fuente.proyecto')} = ${normalizedProjectKeySql_cor('p.id_pp')})
+        ORDER BY r.id_pago_cor, r.id_factura_cor`, ppns);
+    return rows;
+  }
   const [rows] = await connection.query(
     `SELECT r.id_factura_cor, r.id_pago_cor, r.importe_aplicado
        FROM ${TABLE_REL_PAGOS_COR} r

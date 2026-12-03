@@ -1138,6 +1138,21 @@
   }
 
   function showPlaceholder(route, payload){
+    if(route==='cobranza-dashboard'){
+      const view=activateViewById('view-placeholder');
+      if(!view)return;
+      const authorized=window.ManttoPermissions?.canNavigate?.(route)===true;
+      setActiveSide(authorized?route:'');
+      updateContext(route,authorized?'Cobranza CORELLIAN · saldos contractuales':'Cobranza CORELLIAN · acceso restringido');
+      if(!authorized){
+        view.innerHTML='<div class="placeholder"><div class="card placeholder-card construction-card"><h1>Acceso restringido</h1><p>No tienes permiso para este módulo.</p></div></div>';
+      }else if(window.ManttoCobranzaCorDashboard?.init){
+        window.ManttoCobranzaCorDashboard.init();
+      }else{
+        view.innerHTML='<div class="placeholder"><div class="card placeholder-card construction-card"><h1>Dashboard de Cobranza</h1><p>No fue posible cargar el módulo. Recarga la pantalla.</p></div></div>';
+      }
+      return;
+    }
     if(route==='detalle' && showDetalle(payload)) return;
     // Esta fase registra únicamente contenedores; no solicita datos ni emite pases.
     if(OPERACION_PORTAL_ROUTES.has(route)){

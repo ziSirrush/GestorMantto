@@ -31,6 +31,14 @@ async function cargarAditivas_cor(req, res, next) {
   }
 }
 
+async function dashboard_cor(req, res, next) {
+  try {
+    return res.status(200).json(await service.dashboard_cor(req.query || {}, req.informationAccess));
+  } catch (error) {
+    return sendKnownError(error, res, next);
+  }
+}
+
 async function listarEstadosCuenta_cor(req, res, next) {
   try {
     return res.status(200).json(
@@ -202,6 +210,7 @@ async function adeudosContractuales_cor(_req, res, next) {
 }
 
 module.exports = {
+  dashboard_cor,
   cargarFuente_cor,
   cargarAditivas_cor,
   cargarFacturas_cor,
