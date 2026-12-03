@@ -6,7 +6,7 @@
   const ALL_CURRENCIES='TODAS',CURRENCIES=['MXN','USD','EUR'];
   const currencyOptions=(codes=CURRENCIES)=>[[ALL_CURRENCIES,'Todas'],...CURRENCIES.filter(c=>codes.includes(c)).map(c=>[c,c])];
   const emptyFilters=()=>({cliente:'',ppns:'',supervisor:'',asesor:'',moneda:ALL_CURRENCIES});
-  const state={root:null,seq:0,identity:'',filters:emptyFilters(),snapshot:null,views:new Map(),renderedKey:null,view:null,pending:false};
+  const state={root:null,seq:0,identity:'',filters:emptyFilters(),snapshot:null,views:new Map(),renderedKey:null,view:null,pending:false,requestDay:'',dayTimer:null};
   const projection=window.ManttoCobranzaCorProyeccion;
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const active=()=>window.ManttoRouter?.getCurrent?.()?.route===ROUTE;
@@ -15,21 +15,64 @@
   const money=(v,c)=>new Intl.NumberFormat('es-MX',{style:'currency',currency:c,currencyDisplay:'code',minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(v)||0);
   const fmtDate=v=>/^\d{4}-\d{2}-\d{2}$/.test(v||'')?v.slice(8,10)+'/'+v.slice(5,7)+'/'+v.slice(0,4):'—';
   const id=k=>'ccor-ds-'+k;
+  const cutClock=new Intl.DateTimeFormat('en-US',{
+    timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit',
+    hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'
+  });
+  const clockParts=now=>Object.fromEntries(cutClock.formatToParts(now).filter(p=>p.type!=='literal').map(p=>[p.type,p.value]));
+  function mexicoDay(now=new Date()){
+    const p=clockParts(now);
+    return p.year+'-'+p.month+'-'+p.day;
+  }
+  const validCutDate=v=>{
+    if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v))return false;
+    const n=Date.parse(v+'T00:00:00Z');
+    return Number.isFinite(n)&&new Date(n).toISOString().slice(0,10)===v;
+  };
+  function syncCutDate(){
+    const input=state.root?.querySelector('#ccor-ds-fecha');
+    if(!input)return;
+    // La fecha del servidor es la fuente del corte; no reinterpretar saldos
+    // actuales como historicos. Durante la carga no hay saldos visibles.
+    const date=state.snapshot?.fecha_corte||mexicoDay();
+    input.min=date;input.max=date;input.value=date;
+    input.disabled=!state.snapshot;
+  }
+  function stopDayClock(){
+    if(state.dayTimer!==null)window.clearTimeout(state.dayTimer);
+    state.dayTimer=null;
+  }
+  function checkDayClock(){
+    stopDayClock();
+    if(!active()||!allowed()||!state.root||state.identity!==identity()||document.hidden)return;
+    const now=new Date(),p=clockParts(now),day=p.year+'-'+p.month+'-'+p.day;
+    // Una sola renovacion por dia observado, sin polling HTTP. El dia de
+    // intento evita bucles si el reloj del dispositivo difiere del servidor.
+    if(!state.pending&&state.requestDay&&state.requestDay!==day)load();
+    // Verificacion local como maximo una vez por minuto, adelantada a medianoche.
+    const elapsed=((Number(p.hour)*60+Number(p.minute))*60+Number(p.second))*1000+now.getMilliseconds();
+    const delay=Math.max(100,Math.min(60000,86400000-elapsed+50));
+    state.dayTimer=window.setTimeout(checkDayClock,delay);
+  }
   function shell(){
     state.root.innerHTML='<div class="ccor-ec-page ccor-ds-page">'+
       '<section class="ccor-ec-card ccor-ec-hero"><div><p class="ccor-ec-eyebrow">CORELLIAN · COBRANZA</p><h1>Dashboard de Cobranza</h1><p>Saldos contractuales de hitos · moneda original · fuente Aiven</p></div><div class="ccor-ec-hero-actions"><button type="button" class="ccor-ec-btn ccor-ec-btn-primary" data-ds-refresh>Actualizar</button></div></section>'+
       '<section class="ccor-ec-card ccor-ds-filters">'+
       [['cliente','Cliente'],['ppns','Proyecto'],['supervisor','Supervisor'],['asesor','Vendedor'],['moneda','Moneda']].map(([k,title])=>'<label for="'+id(k)+'">'+title+'<select id="'+id(k)+'" data-ds-filter="'+k+'"><option value="'+(k==='moneda'?ALL_CURRENCIES:'')+'">'+(k==='moneda'?'Todas':'Todos')+'</option></select></label>').join('')+
-      '<label for="ccor-ds-fecha">Fecha de corte actual<input id="ccor-ds-fecha" type="text" readonly value="—"></label>'+
+      '<label for="ccor-ds-fecha">Fecha de corte actual<input id="ccor-ds-fecha" type="date" disabled title="Solo está disponible el corte actual."></label>'+
       '<button type="button" class="ccor-ec-btn ccor-ds-reset" data-ds-reset>Limpiar filtros</button></section>'+
       '<div class="ccor-ds-status" role="status" aria-live="polite"></div><div class="ccor-ds-body"></div></div>';
     const select=state.root.querySelector('#'+id('moneda'));
     select.innerHTML=currencyOptions().map(([v,label])=>'<option value="'+esc(v)+'">'+esc(label)+'</option>').join('');
     select.value=state.filters.moneda;
+    syncCutDate();
     const page=state.root.querySelector('.ccor-ds-page');
     page.addEventListener('change',event=>{
+      if(!active()||!allowed()||state.identity!==identity())return;
+      // min/max bloquean otras fechas; restaurar tambien si se escribe o borra manualmente.
+      if(event.target.id==='ccor-ds-fecha'){syncCutDate();return;}
       const k=event.target.dataset?.dsFilter;
-      if(!keys.includes(k)||!active()||!allowed()||state.identity!==identity())return;
+      if(!keys.includes(k))return;
       state.filters={...state.filters,[k]:event.target.value};
       applyFilters();
     });
@@ -59,7 +102,7 @@
       el.innerHTML=options.map(([v,label])=>'<option value="'+esc(v)+'">'+esc(label)+'</option>').join('');
       el.value=state.filters[k];
     });
-    state.root.querySelector('#ccor-ds-fecha').value=fmtDate(data.fecha_corte);
+    syncCutDate();
   }
   function donut(k,c){
     const pieces=[['Corriente',k.corriente,'#2f8f2f'],['Vencido',k.vencido,'#b42318'],['Sin fecha',k.sin_fecha,'#66778a']];
@@ -138,6 +181,8 @@
     dropSnapshot();
     const seq=state.seq,user=identity();
     state.pending=true;
+    state.requestDay=mexicoDay();
+    syncCutDate();
     status('Consultando saldos en Aiven…',true);
     state.root.querySelector('.ccor-ds-body').innerHTML='';
     // Una sola lectura por alcance. Los filtros de pantalla nunca se envian.
@@ -145,15 +190,21 @@
     try{
       const data=await window.ManttoHttp.get(PATH+'?moneda=TODAS&vista=local',{force:true,cacheTtlMs:0,dedupe:false,manttoNoDedupe:true});
       if(!valid())return;
-      if(!projection.validSnapshot(data))throw new Error('Resumen local no disponible.');
+      if(!projection.validSnapshot(data)||!validCutDate(data.fecha_corte))throw new Error('Resumen local no disponible.');
       state.snapshot=data;
+      // Si la lectura ya corresponde al nuevo dia, no repetirla al cruzar medianoche.
+      if(data.fecha_corte===mexicoDay())state.requestDay=data.fecha_corte;
       if(active()&&state.root){renderFilters(data);applyFilters();}
     }catch(error){
       if(seq!==state.seq||user!==state.identity)return;
       dropSnapshot();
-      if(active()&&state.root)status('No fue posible consultar el dashboard. '+(error?.message||'Intenta actualizar.'));
+      if(active()&&state.root){syncCutDate();status('No fue posible consultar el dashboard. '+(error?.message||'Intenta actualizar.'));}
     }finally{
-      if(seq===state.seq)state.pending=false;
+      if(seq===state.seq){
+        state.pending=false;
+        // Una lectura iniciada el dia anterior puede terminar despues de medianoche.
+        checkDayClock();
+      }
     }
   }
   function init(){
@@ -164,13 +215,17 @@
     if(state.identity!==user){dropSnapshot();state.identity=user;}
     state.root=root;state.filters=emptyFilters();state.renderedKey=null;
     shell();
-    if(state.snapshot){renderFilters(state.snapshot);applyFilters();}
+    if(state.snapshot&&state.requestDay===mexicoDay()){renderFilters(state.snapshot);applyFilters();}
     else if(state.pending)status('Consultando saldos en Aiven…',true);
     else load();
+    checkDayClock();
     return true;
   }
   document.addEventListener('mantto:navigation-restore',event=>{
     if(event.detail?.route!==ROUTE||!active()||!allowed()||state.identity!==identity())return;
+    // El historial del router tambien restaura inputs. El corte nunca se restaura
+    // desde una navegacion anterior: siempre coincide con el resumen vigente.
+    syncCutDate();
     const saved=event.detail.context?.controls||{},next=emptyFilters();
     keys.forEach(k=>{const value=saved['id:'+id(k)]?.value;if(typeof value==='string')next[k]=value||next[k];});
     if(![ALL_CURRENCIES,...CURRENCIES].includes(next.moneda))next.moneda=ALL_CURRENCIES;
@@ -178,7 +233,7 @@
     state.filters=next;if(state.snapshot)renderFilters(state.snapshot);applyFilters();
   });
   function clear(){
-    dropSnapshot();state.filters=emptyFilters();state.identity='';
+    stopDayClock();dropSnapshot();state.requestDay='';state.filters=emptyFilters();state.identity='';
     if(state.root?.querySelector('.ccor-ds-page'))state.root.innerHTML='';
     state.root=null;
   }
@@ -186,6 +241,9 @@
     clear();
     if(active()&&allowed())init();
   }
+  document.addEventListener('visibilitychange',checkDayClock);
+  window.addEventListener('focus',checkDayClock);
+  document.addEventListener('mantto:navigation',checkDayClock);
   document.addEventListener('mantto:view-user-changed',clear);
   document.addEventListener('mantto:session-expired',clear);
   document.addEventListener('mantto:logout',clear);

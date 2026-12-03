@@ -15,6 +15,10 @@ function block(moneda,total){
 function fixture({deferred=false}={}){
   const elements=new Map(),listeners={},events={},calls=[];
   let projections=0,actor=7,allowed=true,route='cobranza-dashboard',resolveRequest;
+  let now='2026-12-03T21:00:00Z',hidden=false,nextTimer=0;
+  const timers=new Map();
+  class Clock extends Date{constructor(...args){super(...(args.length?args:[now]));}static now(){return new Date(now).getTime();}}
+  const serverDay=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(now)).filter(x=>x.type!=='literal').map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day;};
   const node=selector=>{
     if(!elements.has(selector))elements.set(selector,{value:'',dataset:{},innerHTML:'',textContent:'',addEventListener:(kind,fn)=>{listeners[kind]=fn;}});
     return elements.get(selector);
@@ -26,24 +30,27 @@ function fixture({deferred=false}={}){
   body.querySelectorAll=()=>blocks;
   const root={innerHTML:'',querySelector:node};
   const response=()=>({
-    ok:true,moneda:'TODAS',version_snapshot:1,monedas:currencies,fecha_corte:'2026-12-03',proyectos_consultados:2,
+    ok:true,moneda:'TODAS',version_snapshot:1,monedas:currencies,fecha_corte:serverDay(),proyectos_consultados:2,
     catalogos:{cliente:['Cliente A','Cliente B'],proyectos:[{ppns:'P1',proyecto:'A'},{ppns:'P2',proyecto:'B'}],supervisor:['AB','CD'],asesor:['EF','GH']},
     proyectos_resumen:[
       {ppns:'P1',proyecto:'A',cliente:'Cliente A',supervisor:'AB',asesor:'EF',sin_moneda:2,monedas:currencies.map((c,i)=>block(c,100*(i+1)))},
       {ppns:'P2',proyecto:'B',cliente:'Cliente B',supervisor:'CD',asesor:'GH',sin_moneda:0,monedas:currencies.map((c,i)=>block(c,10*(i+1)))}
     ]
   });
-  const document={getElementById:()=>root,addEventListener:(name,fn)=>{events[name]=fn;}};
-  const window={ManttoRouter:{getCurrent:()=>({route})},ManttoPermissions:{canNavigate:()=>allowed},
+  const document={get hidden(){return hidden;},getElementById:()=>root,addEventListener:(name,fn)=>{events[name]=fn;}};
+  const window={setTimeout:fn=>{const id=++nextTimer;timers.set(id,fn);return id;},clearTimeout:id=>timers.delete(id),addEventListener:(name,fn)=>{events[name]=fn;},ManttoRouter:{getCurrent:()=>({route})},ManttoPermissions:{canNavigate:()=>allowed},
     ManttoAuth:{getActorUser:()=>({id_SB:actor}),getUser:()=>({id_SB:actor})},
     ManttoCobranzaCorProyeccion:{...projection,project(...args){projections++;return projection.project(...args);}},
-    ManttoHttp:{get:async url=>{calls.push(url);if(deferred)return new Promise(resolve=>{resolveRequest=()=>resolve(response());});return response();}}};
-  vm.runInNewContext(code,{window,document,Intl});
+    ManttoHttp:{get:async url=>{calls.push(url);const data=response();if(deferred)return new Promise(resolve=>{resolveRequest=()=>resolve(data);});return data;}}};
+  vm.runInNewContext(code,{window,document,Intl,Date:Clock});
   const tick=()=>new Promise(resolve=>setImmediate(resolve));
   return {window,node,listeners,events,calls,tick,projections:()=>projections,visible:()=>blocks.filter(b=>!b.hidden).map(b=>b.dataset.dsCurrency),
     select:async(k,value)=>{listeners.change({target:{dataset:{dsFilter:k},value}});await tick();},
     click:async key=>{listeners.click({target:{closest:()=>({hasAttribute:k=>k===key,dataset:{}})}});await tick();},
-    changeIdentity:v=>{actor=v;},setRoute:v=>{route=v;},setAllowed:v=>{allowed=v;},resolve:()=>resolveRequest()};
+    changeIdentity:v=>{actor=v;},setRoute:v=>{route=v;},setAllowed:v=>{allowed=v;},resolve:()=>resolveRequest(),
+    root,setNow:v=>{now=v;},setHidden:v=>{hidden=v;},timerCount:()=>timers.size,
+    fireTimers:async()=>{const due=[...timers];for(const [id,fn] of due){if(timers.delete(id))fn();}await tick();},
+    changeDate:async v=>{const input=node('#ccor-ds-fecha');input.id='ccor-ds-fecha';input.value=v;listeners.change({target:input});await tick();}};
 }
 test('Todas por defecto: una consulta; cambiar moneda solo oculta bloques sin recalcular ni renderizar',async()=>{
   const f=fixture();assert.equal(f.window.ManttoCobranzaCorDashboard.init(),true);await f.tick();
@@ -86,4 +93,47 @@ test('filtros durante la carga inicial no disparan solicitudes adicionales',asyn
   assert.equal(f.node('.ccor-ds-status').dataset.loading,'true');
   await f.select('moneda','USD');await f.select('moneda','EUR');assert.equal(f.calls.length,1);
   f.resolve();await f.tick();assert.deepEqual(f.visible(),['EUR']);assert.equal(f.node('.ccor-ds-status').dataset.loading,'false');
+});
+
+test('calendario nativo refleja corte del servidor y bloquea fechas no soportadas',async()=>{
+  const f=fixture();f.window.ManttoCobranzaCorDashboard.init();await f.tick();
+  assert.match(f.root.innerHTML,/<input id="ccor-ds-fecha" type="date"/);
+  const date=f.node('#ccor-ds-fecha');
+  assert.equal(date.value,'2026-12-03');assert.equal(date.min,date.value);assert.equal(date.max,date.value);assert.equal(date.disabled,false);
+  for(const invalid of ['2026-12-02','2026-12-04','']){
+    await f.changeDate(invalid);assert.equal(date.value,'2026-12-03');
+  }
+  date.value='2026-11-30';
+  f.events['mantto:navigation-restore']({detail:{route:'cobranza-dashboard',context:{controls:{'id:ccor-ds-fecha':{value:'2026-11-30'}}}}});
+  await f.tick();assert.equal(date.value,'2026-12-03');assert.equal(f.calls.length,1);
+});
+test('cambio de dia CDMX renueva el resumen una vez, conservando filtros locales',async()=>{
+  const f=fixture();f.window.ManttoCobranzaCorDashboard.init();await f.tick();
+  await f.select('moneda','EUR');await f.select('cliente','Cliente A');
+  f.setNow('2026-12-04T05:59:59Z');await f.fireTimers();assert.equal(f.calls.length,1);
+  f.setNow('2026-12-04T06:00:01Z');await f.fireTimers();assert.equal(f.calls.length,2);
+  assert.equal(f.node('#ccor-ds-fecha').value,'2026-12-04');
+  assert.deepEqual(f.visible(),['EUR']);
+  assert.match(f.node('.ccor-ds-status').textContent,/1 proyectos filtrados/);
+  await f.fireTimers();await f.select('moneda','MXN');await f.select('asesor','EF');
+  assert.equal(f.calls.length,2);assert.equal(f.timerCount(),1);
+});
+test('pestana oculta y ruta inactiva no consultan; se renueva al volver si cambio el dia',async()=>{
+  const f=fixture();f.window.ManttoCobranzaCorDashboard.init();await f.tick();
+  f.setHidden(true);f.events.visibilitychange();assert.equal(f.timerCount(),0);
+  f.setNow('2026-12-04T06:00:01Z');await f.fireTimers();assert.equal(f.calls.length,1);
+  f.setHidden(false);f.events.visibilitychange();await f.tick();assert.equal(f.calls.length,2);
+  f.setRoute('home');f.events['mantto:navigation']();assert.equal(f.timerCount(),0);
+  f.setNow('2026-12-05T06:00:01Z');await f.fireTimers();assert.equal(f.calls.length,2);
+  f.setRoute('cobranza-dashboard');f.window.ManttoCobranzaCorDashboard.init();await f.tick();
+  assert.equal(f.calls.length,3);assert.equal(f.node('#ccor-ds-fecha').value,'2026-12-05');
+  assert.equal(f.timerCount(),1);
+});
+test('lectura iniciada antes de medianoche renueva el corte solo si quedo anterior',async()=>{
+  const f=fixture({deferred:true});f.window.ManttoCobranzaCorDashboard.init();
+  assert.equal(f.node('#ccor-ds-fecha').disabled,true);assert.equal(f.calls.length,1);
+  f.setNow('2026-12-04T06:00:01Z');await f.fireTimers();assert.equal(f.calls.length,1);
+  f.resolve();await f.tick();assert.equal(f.calls.length,2);
+  f.resolve();await f.tick();assert.equal(f.node('#ccor-ds-fecha').value,'2026-12-04');
+  await f.fireTimers();assert.equal(f.calls.length,2);
 });
