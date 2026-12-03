@@ -47,7 +47,8 @@ async function runSidebar(user, viewingAs = false, failingSession = false) {
       if (selector === '.side-item[data-permission]' || selector === '[data-permission]') return [panel];
       return [];
     },
-    addEventListener(name, callback) { listeners.set(name, callback); }
+    addEventListener(name, callback) { listeners.set(name, callback); },
+    dispatchEvent() {}
   };
   const window = {
     ManttoAuth: {
