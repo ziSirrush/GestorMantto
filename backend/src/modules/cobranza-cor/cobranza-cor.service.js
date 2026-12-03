@@ -1748,7 +1748,7 @@ async function dashboard_cor(query = {}, informationAccess) {
   const ds = require('./cobranza-cor-dashboard.domain');
   const visibleUserIds = resolveVisibleUserIds_cor(informationAccess);
   const moneda = String(query.moneda ?? 'MXN').trim().toUpperCase();
-  if (!ds.CURRENCIES_COR.includes(moneda)) throw httpError(400, 'Moneda no soportada.');
+  if (!ds.CURRENCY_FILTERS_COR.includes(moneda)) throw httpError(400, 'Moneda no soportada.');
   const fechaCorte = ds.today_cor();
   if (query.fecha_corte != null && String(query.fecha_corte) !== fechaCorte) {
     throw httpError(400, 'Solo esta disponible el saldo al corte actual.');

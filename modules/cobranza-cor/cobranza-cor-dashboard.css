@@ -36,3 +36,5 @@
 .ccor-ds-link{border:0;background:transparent;color:var(--ccor-blue);font:inherit;font-weight:800;padding:0;cursor:pointer;text-align:left;text-decoration:underline}
 @media(max-width:1000px){.ccor-ds-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.ccor-ds-grid,.ccor-ds-rankings{grid-template-columns:1fr}}
 @media(max-width:480px){.ccor-ds-kpis{grid-template-columns:1fr 1fr;gap:8px}.ccor-ds-kpi{padding:12px}.ccor-ds-donut-layout{grid-template-columns:1fr;justify-items:center}.ccor-ds-legend{width:100%}.ccor-ds-bar-row{grid-template-columns:65px minmax(25px,1fr) minmax(85px,auto)}}
+.ccor-ds-currency-block{display:grid;gap:14px;min-width:0}
+.ccor-ds-currency-title{margin:8px 0 0;color:var(--ccor-navy);font-size:18px;font-weight:800}

@@ -3,6 +3,8 @@
 // Saldos contractuales por moneda. El motor de Estado de Cuenta determina el
 // importe; este modulo solamente lo clasifica y agrupa para el dashboard.
 const CURRENCIES_COR = Object.freeze(['MXN','USD','EUR']);
+const ALL_CURRENCIES_COR = 'TODAS';
+const CURRENCY_FILTERS_COR = Object.freeze([ALL_CURRENCIES_COR,...CURRENCIES_COR]);
 const AGING_COR = Object.freeze(['1-30','31-60','61-90','91-180','181+']);
 const DAY_MS_COR = 86400000;
 const clean_cor = value => String(value ?? '').trim();
@@ -57,12 +59,19 @@ function top_cor(map){
   return [...map.values()].sort((a,b)=>b.cents-a.cents||a.label.localeCompare(b.label,'es'))
     .slice(0,10).map(({cents,...row})=>({...row,importe:cents/100}));
 }
+function emptyCurrency_cor(){
+  return {
+    summary:{total:0,corriente:0,vencido:0,sin_fecha:0},
+    aging:new Map(AGING_COR.map(k=>[k,0])),
+    topDebtors:new Map(),topHitos:new Map(),
+    quality:{sin_moneda:0,sin_importe:0,hitos_con_saldo:0,hitos_sin_fecha:0,proyectos_con_saldo:0}
+  };
+}
 function buildDashboard_cor({projects,rowsByProject,moneda,fechaCorte}){
   const cut=stamp_cor(fechaCorte);
-  if(cut===null||!CURRENCIES_COR.includes(moneda)) throw new TypeError('Moneda o fecha de corte invalida.');
-  const summary={total:0,corriente:0,vencido:0,sin_fecha:0};
-  const aging=new Map(AGING_COR.map(k=>[k,0]));
-  const topDebtors=new Map(),topHitos=new Map();
+  if(cut===null||!CURRENCY_FILTERS_COR.includes(moneda)) throw new TypeError('Moneda o fecha de corte invalida.');
+  const all=moneda===ALL_CURRENCIES_COR;
+  const buckets=new Map((all?CURRENCIES_COR:[moneda]).map(c=>[c,emptyCurrency_cor()]));
   const quality={sin_moneda:0,sin_importe:0,hitos_con_saldo:0,hitos_sin_fecha:0,proyectos_con_saldo:0};
   const addRank=(map,key,row,cents)=>{
     const current=map.get(key);
@@ -72,7 +81,7 @@ function buildDashboard_cor({projects,rowsByProject,moneda,fechaCorte}){
   for(const project of projects){
     const rows=rowsByProject.get(key_cor(project.ppns))||[];
     const byId=new Map(rows.filter(r=>r.id_fuente_cor!=null).map(r=>[String(r.id_fuente_cor),r]));
-    let hasBalance=false;
+    const projectCurrencies=new Set();
     for(const row of rows){
       // El saldo contabilizado del ultimo parcial es el unico saldo del grupo.
       const amount=cents_cor(row.pendiente_contabilizado??row.pendiente_calculado);
@@ -83,15 +92,18 @@ function buildDashboard_cor({projects,rowsByProject,moneda,fechaCorte}){
         if(amount===null||amount>0) quality.sin_moneda++;
         continue;
       }
-      if(currency!==moneda) continue;
-      if(amount===null){if(row.es_parcial_integrado!==true)quality.sin_importe++;continue;}
+      // Una sola pasada sobre los hitos conciliados, sin sumar divisas.
+      const bucket=buckets.get(currency);
+      if(!bucket)continue;
+      const {summary,aging,topDebtors,topHitos,quality:q}=bucket;
+      if(amount===null){if(row.es_parcial_integrado!==true)q.sin_importe++;continue;}
       if(amount<=0) continue;
-      hasBalance=true;quality.hitos_con_saldo++;
+      projectCurrencies.add(currency);q.hitos_con_saldo++;
       summary.total=add_cor(summary.total,amount);
       // El plazo y nombre pertenecen al hito principal, no al ultimo pago.
       const overdue=daysOverdue_cor(hito,cut);
       if(overdue===null){
-        summary.sin_fecha=add_cor(summary.sin_fecha,amount);quality.hitos_sin_fecha++;
+        summary.sin_fecha=add_cor(summary.sin_fecha,amount);q.hitos_sin_fecha++;
       }else if(overdue<=0)summary.corriente=add_cor(summary.corriente,amount);
       else{
         summary.vencido=add_cor(summary.vencido,amount);
@@ -106,8 +118,23 @@ function buildDashboard_cor({projects,rowsByProject,moneda,fechaCorte}){
         {label:cliente,cliente,ppns,proyecto,hito:label},amount);
       addRank(topHitos,key_cor(label),{label,hito:label},amount);
     }
-    if(hasBalance)quality.proyectos_con_saldo++;
+    if(projectCurrencies.size)quality.proyectos_con_saldo++;
+    for(const c of projectCurrencies)buckets.get(c).quality.proyectos_con_saldo++;
   }
+  for(const bucket of buckets.values()){
+    for(const k of ['sin_importe','hitos_con_saldo','hitos_sin_fecha'])quality[k]+=bucket.quality[k];
+  }
+  if(!all){
+    const bucket=buckets.get(moneda);
+    bucket.quality.sin_moneda=quality.sin_moneda;
+    return finishCurrency_cor(bucket,moneda,fechaCorte);
+  }
+  // Solo conteos son globales; los importes existen exclusivamente por moneda.
+  return {moneda,fecha_corte:fechaCorte,calidad:quality,
+    desglose_monedas:[...buckets].map(([c,bucket])=>finishCurrency_cor(bucket,c,fechaCorte))};
+}
+function finishCurrency_cor(bucket,moneda,fechaCorte){
+  const {summary,aging,topDebtors,topHitos,quality}=bucket;
   if(summary.total!==add_cor(add_cor(summary.corriente,summary.vencido),summary.sin_fecha)||
      summary.vencido!==[...aging.values()].reduce(add_cor,0))throw new Error('Inconsistencia de saldos del dashboard.');
   return {
@@ -117,4 +144,4 @@ function buildDashboard_cor({projects,rowsByProject,moneda,fechaCorte}){
     top_deudores:top_cor(topDebtors),top_hitos:top_cor(topHitos),calidad:quality
   };
 }
-module.exports={CURRENCIES_COR,key_cor,today_cor,daysOverdue_cor,filterProjects_cor,catalog_cor,buildDashboard_cor};
+module.exports={CURRENCIES_COR,ALL_CURRENCIES_COR,CURRENCY_FILTERS_COR,key_cor,today_cor,daysOverdue_cor,filterProjects_cor,catalog_cor,buildDashboard_cor};

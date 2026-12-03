@@ -48,7 +48,9 @@ test('filtros, catalogos y ausencia de proyectos',()=>{
 });
 test('fecha de corte CDMX y rechazo de moneda no soportada',()=>{
   assert.equal(ds.today_cor(new Date('2026-12-03T03:00:00Z')),'2026-12-02');
-  assert.throws(()=>build([row()],'TODAS'));
+  assert.throws(()=>build([row()],'GBP'));
+  assert.throws(()=>build([row()],'ALL'));
+  assert.equal(build([row()],'TODAS').desglose_monedas.length,3);
 });
 test('ruta protegida por guard general; carga perezosa y motor compartido',()=>{
   const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
@@ -59,4 +61,42 @@ test('ruta protegida por guard general; carga perezosa y motor compartido',()=>{
   assert.equal((svc.match(/consolidarHitosEstadoCuenta_cor\(/g)||[]).length,3);
   assert.match(svc,/START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY/);
   assert.match(read('core/module-loader.js'),/'cobranza-dashboard':\{css:/);
+});
+
+test('TODAS: tres bloques independientes equivalentes al filtro individual, con calidad global',()=>{
+  const rows=[row({pendiente_calculado:100}),row({id_fuente_cor:2,moneda:'USD',pendiente_calculado:200,fecha_vencimiento:null}),
+    row({id_fuente_cor:3,moneda:'EUR',pendiente_calculado:50,fecha_vencimiento:'2026-12-03'}),
+    row({id_fuente_cor:4,moneda:'USD',pendiente_calculado:null}),row({id_fuente_cor:5,moneda:null,pendiente_calculado:5000})];
+  const result=build(rows,'TODAS');
+  assert.equal(result.kpis,undefined);
+  assert.equal(result.top_hitos,undefined);
+  assert.deepEqual(result.desglose_monedas.map(x=>x.moneda),['MXN','USD','EUR']);
+  assert.deepEqual(result.desglose_monedas.map(x=>x.kpis.total),[100,200,50]);
+  for(const block of result.desglose_monedas){
+    const single=build(rows,block.moneda);
+    assert.deepEqual(block.kpis,single.kpis);
+    assert.deepEqual(block.anejamiento,single.anejamiento);
+    assert.deepEqual(block.top_deudores,single.top_deudores);
+    assert.deepEqual(block.top_hitos,single.top_hitos);
+    assert.equal(block.calidad.sin_moneda,0);
+  }
+  assert.deepEqual(result.calidad,{sin_moneda:1,sin_importe:1,hitos_con_saldo:3,hitos_sin_fecha:1,proyectos_con_saldo:1});
+});
+test('TODAS: incluye monedas sin saldo, conserva parciales y no duplica proyectos',()=>{
+  const rows=[row({condicion:'Anticipo',moneda:'USD',pendiente_calculado:900,pendiente_contabilizado:0}),
+    row({id_fuente_cor:2,id_hito_principal:1,condicion:'Parcial Anticipo 1',moneda:'USD',fecha_vencimiento:null,pendiente_calculado:550,pendiente_contabilizado:550,es_parcial_integrado:true})];
+  const result=build(rows,'TODAS');
+  assert.deepEqual(result.desglose_monedas.map(x=>x.kpis.total),[0,550,0]);
+  assert.equal(result.desglose_monedas[1].top_hitos[0].hito,'Anticipo');
+  assert.equal(result.calidad.proyectos_con_saldo,1);
+  assert.deepEqual(build([],'TODAS',[]).desglose_monedas.map(x=>x.kpis.total),[0,0,0]);
+});
+test('TODAS: el filtro de proyectos se mantiene y el conteo global es unico',()=>{
+  const p2={ppns:'P2',proyecto:'Proyecto B',cliente:'Cliente B'};
+  const projects=[project,p2],rowsByProject=new Map([['P1',[row(),row({id_fuente_cor:2,moneda:'USD'})]],['P2',[row({moneda:'EUR'})]]]);
+  const r=ds.buildDashboard_cor({projects,rowsByProject,moneda:'TODAS',fechaCorte:'2026-12-03'});
+  assert.equal(r.calidad.proyectos_con_saldo,2);
+  assert.deepEqual(r.desglose_monedas.map(x=>x.calidad.proyectos_con_saldo),[1,1,1]);
+  const filtered=ds.buildDashboard_cor({projects:ds.filterProjects_cor(projects,{cliente:'Cliente B'}),rowsByProject,moneda:'TODAS',fechaCorte:'2026-12-03'});
+  assert.deepEqual(filtered.desglose_monedas.map(x=>x.kpis.total),[0,0,100]);
 });
