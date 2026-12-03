@@ -36,7 +36,9 @@ test('L-03: lockfile contiene las versiones transitivas corregidas', () => {
   assert.equal(versionAt('node_modules/picomatch'), undefined);
   assert.equal(versionAt('node_modules/minimatch'), undefined);
   // Las dependencias productivas XML deben permanecer en versiones corregidas.
-  assert.equal(versionAt('node_modules/fast-xml-parser'), '5.12.0');
+  assert.equal(manifest.overrides['@azure/core-xml']['fast-xml-parser'], '^5.12.1');
+  assert.equal(versionAt('node_modules/fast-xml-parser'), '5.12.1');
+  assert.equal(versionAt('node_modules/fast-xml-builder'), '1.3.2');
   assert.equal(versionAt('node_modules/is-unsafe'), '2.0.3');
 });
 
