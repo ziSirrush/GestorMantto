@@ -13,7 +13,6 @@
   const identity=()=>window.ManttoHttp?.scopeKey?.()||[window.ManttoAuth?.getActorUser?.()?.id_SB,window.ManttoAuth?.getUser?.()?.id_SB,window.ManttoAuth?.getViewUser?.()?.id_SB].join(':');
   const allowed=()=>window.ManttoPermissions?.canNavigate?.(ROUTE)===true;
   const money=(v,c)=>new Intl.NumberFormat('es-MX',{style:'currency',currency:c,currencyDisplay:'code',minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(v)||0);
-  const fmtDate=v=>/^\d{4}-\d{2}-\d{2}$/.test(v||'')?v.slice(8,10)+'/'+v.slice(5,7)+'/'+v.slice(0,4):'—';
   const id=k=>'ccor-ds-'+k;
   const cutClock=new Intl.DateTimeFormat('en-US',{
     timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit',
@@ -29,15 +28,6 @@
     const n=Date.parse(v+'T00:00:00Z');
     return Number.isFinite(n)&&new Date(n).toISOString().slice(0,10)===v;
   };
-  function syncCutDate(){
-    const input=state.root?.querySelector('#ccor-ds-fecha');
-    if(!input)return;
-    // La fecha del servidor es la fuente del corte; no reinterpretar saldos
-    // actuales como historicos. Durante la carga no hay saldos visibles.
-    const date=state.snapshot?.fecha_corte||mexicoDay();
-    input.min=date;input.max=date;input.value=date;
-    input.disabled=!state.snapshot;
-  }
   function stopDayClock(){
     if(state.dayTimer!==null)window.clearTimeout(state.dayTimer);
     state.dayTimer=null;
@@ -59,18 +49,14 @@
       '<section class="ccor-ec-card ccor-ec-hero"><div><p class="ccor-ec-eyebrow">CORELLIAN · COBRANZA</p><h1>Dashboard de Cobranza</h1><p>Saldos contractuales de hitos · moneda original · fuente Aiven</p></div><div class="ccor-ec-hero-actions"><button type="button" class="ccor-ec-btn ccor-ec-btn-primary" data-ds-refresh>Actualizar</button></div></section>'+
       '<section class="ccor-ec-card ccor-ds-filters">'+
       [['cliente','Cliente'],['ppns','Proyecto'],['supervisor','Supervisor'],['asesor','Vendedor'],['moneda','Moneda']].map(([k,title])=>'<label for="'+id(k)+'">'+title+'<select id="'+id(k)+'" data-ds-filter="'+k+'"><option value="'+(k==='moneda'?ALL_CURRENCIES:'')+'">'+(k==='moneda'?'Todas':'Todos')+'</option></select></label>').join('')+
-      '<label for="ccor-ds-fecha">Fecha de corte actual<input id="ccor-ds-fecha" type="date" disabled title="Solo está disponible el corte actual."></label>'+
       '<button type="button" class="ccor-ec-btn ccor-ds-reset" data-ds-reset>Limpiar filtros</button></section>'+
       '<div class="ccor-ds-status" role="status" aria-live="polite"></div><div class="ccor-ds-body"></div></div>';
     const select=state.root.querySelector('#'+id('moneda'));
     select.innerHTML=currencyOptions().map(([v,label])=>'<option value="'+esc(v)+'">'+esc(label)+'</option>').join('');
     select.value=state.filters.moneda;
-    syncCutDate();
     const page=state.root.querySelector('.ccor-ds-page');
     page.addEventListener('change',event=>{
       if(!active()||!allowed()||state.identity!==identity())return;
-      // min/max bloquean otras fechas; restaurar tambien si se escribe o borra manualmente.
-      if(event.target.id==='ccor-ds-fecha'){syncCutDate();return;}
       const k=event.target.dataset?.dsFilter;
       if(!keys.includes(k))return;
       state.filters={...state.filters,[k]:event.target.value};
@@ -102,7 +88,6 @@
       el.innerHTML=options.map(([v,label])=>'<option value="'+esc(v)+'">'+esc(label)+'</option>').join('');
       el.value=state.filters[k];
     });
-    syncCutDate();
   }
   function donut(k,c){
     const pieces=[['Corriente',k.corriente,'#2f8f2f'],['Vencido',k.vencido,'#b42318'],['Sin fecha',k.sin_fecha,'#66778a']];
@@ -130,7 +115,7 @@
   }
   function renderCurrency(data,all){
     const k=data.kpis,c=data.moneda,q=data.calidad;
-    const note='<section class="ccor-ec-card ccor-ds-note"><strong>Corte '+esc(fmtDate(data.fecha_corte))+' · '+esc(c)+'</strong>'+
+    const note='<section class="ccor-ec-card ccor-ds-note"><strong>Saldos actuales · '+esc(c)+'</strong>'+
       (!all?'<span>Saldo contractual de hitos activos, sin aditivas ni conversión monetaria. No se reconstruyen saldos históricos.</span>':'')+
       '<span>'+q.hitos_sin_fecha+' hitos con saldo sin fecha; '+q.sin_importe+' sin importe en '+esc(c)+
       (!all?'; '+q.sin_moneda+' registros sin moneda identificada. Los importes sin moneda no se suman.':'.')+'</span></section>';
@@ -147,7 +132,7 @@
   }
   function renderView(data){
     state.root.querySelector('.ccor-ds-body').innerHTML=
-      '<section class="ccor-ec-card ccor-ds-note"><strong>Saldos por moneda · Corte '+esc(fmtDate(data.fecha_corte))+'</strong><span>Saldo contractual de hitos activos, sin aditivas ni conversión monetaria. No se reconstruyen saldos históricos.</span><span>'+data.calidad.sin_moneda+' registros sin moneda identificada. Los importes sin moneda no se suman.</span></section>'+
+      '<section class="ccor-ec-card ccor-ds-note"><strong>Saldos actuales por moneda</strong><span>Saldo contractual de hitos activos, sin aditivas ni conversión monetaria. No se reconstruyen saldos históricos.</span><span>'+data.calidad.sin_moneda+' registros sin moneda identificada. Los importes sin moneda no se suman.</span></section>'+
       data.desglose_monedas.map(b=>renderCurrency(b,true)).join('');
   }
   function applyCurrency(){
@@ -182,7 +167,6 @@
     const seq=state.seq,user=identity();
     state.pending=true;
     state.requestDay=mexicoDay();
-    syncCutDate();
     status('Consultando saldos en Aiven…',true);
     state.root.querySelector('.ccor-ds-body').innerHTML='';
     // Una sola lectura por alcance. Los filtros de pantalla nunca se envian.
@@ -198,7 +182,7 @@
     }catch(error){
       if(seq!==state.seq||user!==state.identity)return;
       dropSnapshot();
-      if(active()&&state.root){syncCutDate();status('No fue posible consultar el dashboard. '+(error?.message||'Intenta actualizar.'));}
+      if(active()&&state.root)status('No fue posible consultar el dashboard. '+(error?.message||'Intenta actualizar.'));
     }finally{
       if(seq===state.seq){
         state.pending=false;
@@ -223,9 +207,6 @@
   }
   document.addEventListener('mantto:navigation-restore',event=>{
     if(event.detail?.route!==ROUTE||!active()||!allowed()||state.identity!==identity())return;
-    // El historial del router tambien restaura inputs. El corte nunca se restaura
-    // desde una navegacion anterior: siempre coincide con el resumen vigente.
-    syncCutDate();
     const saved=event.detail.context?.controls||{},next=emptyFilters();
     keys.forEach(k=>{const value=saved['id:'+id(k)]?.value;if(typeof value==='string')next[k]=value||next[k];});
     if(![ALL_CURRENCIES,...CURRENCIES].includes(next.moneda))next.moneda=ALL_CURRENCIES;

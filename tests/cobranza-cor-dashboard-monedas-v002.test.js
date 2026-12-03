@@ -13,7 +13,7 @@ function block(moneda,total){
     anejamiento:[{rango:'1-30',importe:total}],hitos:[{hito:'Anticipo',importe:total}]};
 }
 function fixture({deferred=false}={}){
-  const elements=new Map(),listeners={},events={},calls=[];
+  const elements=new Map(),listeners={},events={},calls=[],cuts=[];
   let projections=0,actor=7,allowed=true,route='cobranza-dashboard',resolveRequest;
   let now='2026-12-03T21:00:00Z',hidden=false,nextTimer=0;
   const timers=new Map();
@@ -40,7 +40,7 @@ function fixture({deferred=false}={}){
   const document={get hidden(){return hidden;},getElementById:()=>root,addEventListener:(name,fn)=>{events[name]=fn;}};
   const window={setTimeout:fn=>{const id=++nextTimer;timers.set(id,fn);return id;},clearTimeout:id=>timers.delete(id),addEventListener:(name,fn)=>{events[name]=fn;},ManttoRouter:{getCurrent:()=>({route})},ManttoPermissions:{canNavigate:()=>allowed},
     ManttoAuth:{getActorUser:()=>({id_SB:actor}),getUser:()=>({id_SB:actor})},
-    ManttoCobranzaCorProyeccion:{...projection,project(...args){projections++;return projection.project(...args);}},
+    ManttoCobranzaCorProyeccion:{...projection,project(...args){projections++;cuts.push(args[0].fecha_corte);return projection.project(...args);}},
     ManttoHttp:{get:async url=>{calls.push(url);const data=response();if(deferred)return new Promise(resolve=>{resolveRequest=()=>resolve(data);});return data;}}};
   vm.runInNewContext(code,{window,document,Intl,Date:Clock});
   const tick=()=>new Promise(resolve=>setImmediate(resolve));
@@ -48,9 +48,8 @@ function fixture({deferred=false}={}){
     select:async(k,value)=>{listeners.change({target:{dataset:{dsFilter:k},value}});await tick();},
     click:async key=>{listeners.click({target:{closest:()=>({hasAttribute:k=>k===key,dataset:{}})}});await tick();},
     changeIdentity:v=>{actor=v;},setRoute:v=>{route=v;},setAllowed:v=>{allowed=v;},resolve:()=>resolveRequest(),
-    root,setNow:v=>{now=v;},setHidden:v=>{hidden=v;},timerCount:()=>timers.size,
-    fireTimers:async()=>{const due=[...timers];for(const [id,fn] of due){if(timers.delete(id))fn();}await tick();},
-    changeDate:async v=>{const input=node('#ccor-ds-fecha');input.id='ccor-ds-fecha';input.value=v;listeners.change({target:input});await tick();}};
+    root,cuts,setNow:v=>{now=v;},setHidden:v=>{hidden=v;},timerCount:()=>timers.size,
+    fireTimers:async()=>{const due=[...timers];for(const [id,fn] of due){if(timers.delete(id))fn();}await tick();}};
 }
 test('Todas por defecto: una consulta; cambiar moneda solo oculta bloques sin recalcular ni renderizar',async()=>{
   const f=fixture();assert.equal(f.window.ManttoCobranzaCorDashboard.init(),true);await f.tick();
@@ -95,24 +94,20 @@ test('filtros durante la carga inicial no disparan solicitudes adicionales',asyn
   f.resolve();await f.tick();assert.deepEqual(f.visible(),['EUR']);assert.equal(f.node('.ccor-ds-status').dataset.loading,'false');
 });
 
-test('calendario nativo refleja corte del servidor y bloquea fechas no soportadas',async()=>{
+test('no muestra filtro ni fecha de corte, conserva el corte interno y descarta el campo anterior del historial',async()=>{
   const f=fixture();f.window.ManttoCobranzaCorDashboard.init();await f.tick();
-  assert.match(f.root.innerHTML,/<input id="ccor-ds-fecha" type="date"/);
-  const date=f.node('#ccor-ds-fecha');
-  assert.equal(date.value,'2026-12-03');assert.equal(date.min,date.value);assert.equal(date.max,date.value);assert.equal(date.disabled,false);
-  for(const invalid of ['2026-12-02','2026-12-04','']){
-    await f.changeDate(invalid);assert.equal(date.value,'2026-12-03');
-  }
-  date.value='2026-11-30';
+  assert.doesNotMatch(f.root.innerHTML,/ccor-ds-fecha|type="date"|Fecha de corte/);
+  assert.doesNotMatch(f.node('.ccor-ds-body').innerHTML,/03\/12\/2026|2026-12-03|Corte /);
+  assert.deepEqual(f.cuts,['2026-12-03']);
   f.events['mantto:navigation-restore']({detail:{route:'cobranza-dashboard',context:{controls:{'id:ccor-ds-fecha':{value:'2026-11-30'}}}}});
-  await f.tick();assert.equal(date.value,'2026-12-03');assert.equal(f.calls.length,1);
+  await f.tick();assert.equal(f.calls.length,1);assert.deepEqual(f.cuts,['2026-12-03']);
 });
 test('cambio de dia CDMX renueva el resumen una vez, conservando filtros locales',async()=>{
   const f=fixture();f.window.ManttoCobranzaCorDashboard.init();await f.tick();
   await f.select('moneda','EUR');await f.select('cliente','Cliente A');
   f.setNow('2026-12-04T05:59:59Z');await f.fireTimers();assert.equal(f.calls.length,1);
   f.setNow('2026-12-04T06:00:01Z');await f.fireTimers();assert.equal(f.calls.length,2);
-  assert.equal(f.node('#ccor-ds-fecha').value,'2026-12-04');
+  assert.equal(f.cuts.at(-1),'2026-12-04');
   assert.deepEqual(f.visible(),['EUR']);
   assert.match(f.node('.ccor-ds-status').textContent,/1 proyectos filtrados/);
   await f.fireTimers();await f.select('moneda','MXN');await f.select('asesor','EF');
@@ -126,14 +121,14 @@ test('pestana oculta y ruta inactiva no consultan; se renueva al volver si cambi
   f.setRoute('home');f.events['mantto:navigation']();assert.equal(f.timerCount(),0);
   f.setNow('2026-12-05T06:00:01Z');await f.fireTimers();assert.equal(f.calls.length,2);
   f.setRoute('cobranza-dashboard');f.window.ManttoCobranzaCorDashboard.init();await f.tick();
-  assert.equal(f.calls.length,3);assert.equal(f.node('#ccor-ds-fecha').value,'2026-12-05');
+  assert.equal(f.calls.length,3);assert.equal(f.cuts.at(-1),'2026-12-05');
   assert.equal(f.timerCount(),1);
 });
 test('lectura iniciada antes de medianoche renueva el corte solo si quedo anterior',async()=>{
   const f=fixture({deferred:true});f.window.ManttoCobranzaCorDashboard.init();
-  assert.equal(f.node('#ccor-ds-fecha').disabled,true);assert.equal(f.calls.length,1);
+  assert.equal(f.node('.ccor-ds-status').dataset.loading,'true');assert.equal(f.calls.length,1);
   f.setNow('2026-12-04T06:00:01Z');await f.fireTimers();assert.equal(f.calls.length,1);
   f.resolve();await f.tick();assert.equal(f.calls.length,2);
-  f.resolve();await f.tick();assert.equal(f.node('#ccor-ds-fecha').value,'2026-12-04');
+  f.resolve();await f.tick();assert.equal(f.cuts.at(-1),'2026-12-04');
   await f.fireTimers();assert.equal(f.calls.length,2);
 });
