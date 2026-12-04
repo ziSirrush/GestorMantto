@@ -5,6 +5,8 @@ const mapping=require('./netsuite-tickets.mapping');
 const TABLE='ns_tickets_pruebas';
 const CHUNK_ROWS=50;
 const LOOKUP_CHUNK_ROWS=500;
+const MAX_ID_AUDIT_DETAILS=25;
+const ticketKey=value=>String(value).trim().normalize('NFKC').toLowerCase();
 const TEXT_TYPES=new Set(['char','varchar','text','tinytext','mediumtext','longtext']);
 const DATE_TYPES=new Set(['datetime','timestamp']);
 const DECIMAL_TYPES=new Set(['decimal','numeric']);
@@ -111,22 +113,34 @@ async function publishRows(rows,database=pool(),shouldContinue=()=>true) {
   await preflight(database);
   const connection=await database.getConnection();
   let inTransaction=false;
+  let reconciledIds=0;
+  let unmatchedAuditKeys=0;
+  const idAudit=[];
   try {
     if (!shouldContinue()) throw mapping.invalid('Carga Tickets no autorizada.',503,'NS_TICKETS_PAUSED');
     await connection.beginTransaction();inTransaction=true;
-    // Comprobar identidades ANTES del primer INSERT y en grupos de 500
-    // para limitar viajes a Aiven sin generar un IN de 10,000 placeholders.
+    // El ticket es la clave UNIQUE de este clon. El receptor ya valida que
+    // id_interno coincide con idOrigen de NetSuite y no se repite en el lote.
+    // Un ID historico distinto en Aiven se reconcilia por ticket mediante
+    // el UPSERT existente. Registrar la discrepancia, no abortar el lote.
+    // Mantener lectura bloqueante y transaccion hasta COMMIT.
     for (let i=0;i<rows.length;i+=LOOKUP_CHUNK_ROWS) {
       if (!shouldContinue()) throw mapping.invalid('Tickets deshabilitado durante validacion.',503,'NS_TICKETS_PAUSED');
       const batch=rows.slice(i,i+LOOKUP_CHUNK_ROWS),tickets=batch.map(row=>row.ticket);
       const lookup=`SELECT \`ticket\`,\`id_interno\` FROM \`${TABLE}\` `+
         `WHERE \`ticket\` IN (${tickets.map(()=>'?').join(',')}) FOR UPDATE`;
       const [existing]=await connection.execute(lookup,tickets);
-      const incoming=new Map(batch.map(row=>[row.ticket,row.id_interno]));
+      const incoming=new Map(batch.map(row=>[ticketKey(row.ticket),row.id_interno]));
       for (const old of existing||[]) {
-        if (old.id_interno!=null && String(old.id_interno).trim() &&
-            String(old.id_interno).trim()!==incoming.get(old.ticket)) {
-          throw mapping.invalid('Ticket existente corresponde a otro ID de NetSuite.',409,'NS_TICKETS_ID_CONFLICT');
+        const previousId=String(old.id_interno??'').trim();
+        const currentId=incoming.get(ticketKey(old.ticket));
+        // La collation de MySQL puede equiparar claves que JS distingue.
+        // Nunca atribuir una correccion a un ticket sin correspondencia.
+        if (currentId===undefined) {unmatchedAuditKeys++;continue;}
+        if (!previousId || previousId===currentId) continue;
+        reconciledIds++;
+        if (idAudit.length<MAX_ID_AUDIT_DETAILS) {
+          idAudit.push({ticket:old.ticket,idAnterior:previousId,idNetSuite:currentId});
         }
       }
     }
@@ -138,6 +152,17 @@ async function publishRows(rows,database=pool(),shouldContinue=()=>true) {
     }
     if (!shouldContinue()) throw mapping.invalid('Tickets deshabilitado antes del COMMIT.',503,'NS_TICKETS_PAUSED');
     await connection.commit();inTransaction=false;
+    // Solo informar reconciliaciones DESPUES de un COMMIT exitoso.
+    // Un fallo de telemetria nunca convierte un commit en un fallo de envio.
+    if (reconciledIds || unmatchedAuditKeys) {
+      try {
+        console.warn('[NS_TICKETS_ID_RECONCILED]',JSON.stringify({
+          tabla:TABLE,filasConfirmadas:rows.length,idsReconciliados:reconciledIds,
+          clavesAuditoriaSinCorrespondencia:unmatchedAuditKeys,
+          detalles:idAudit,detallesOmitidos:reconciledIds-idAudit.length
+        }));
+      } catch (_) { /* telemetria no condiciona el ACK */ }
+    }
     return {filasConfirmadas:rows.length};
   } catch (error) {
     if (inTransaction) {

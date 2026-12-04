@@ -181,13 +181,62 @@ test('Publicacion: 1 transaccion, lectura de identidad, commit al final',async()
   assert.equal(steps.filter(x=>x==='ROLLBACK').length,0);
   assert.equal(db.data.length,1);
 });
-test('Si existe ticket con otro ID interno, rollback sin DML',async()=>{
+test('Ticket existente con otro ID interno: reconcilia por ticket y confirma',async t=>{
   const db=fakeDatabase({existing:[{ticket:'CASO-101',id_interno:'999'}]});
   const record=mapping.convertRow(row(),mapping.COLUMNS,schema(),'DD/MM/YYYY');
-  await rejectsCode(repository.publishRows([record],db),'NS_TICKETS_ID_CONFLICT');
-  assert.equal(db.data.length,0);
+  const logs=[];
+  t.mock.method(console,'warn',(...args)=>logs.push({args,committed:db.events.some(e=>e[0]==='COMMIT')}));
+  assert.deepEqual(await repository.publishRows([record],db),{filasConfirmadas:1});
+  assert.equal(db.data.length,1);
+  assert.equal(db.data[0][mapping.COLUMNS.indexOf('ticket')],'CASO-101');
+  assert.equal(db.data[0][mapping.COLUMNS.indexOf('id_interno')],'101');
+  assert.equal(db.events.filter(e=>e[0]==='ROLLBACK').length,0);
+  assert.equal(db.events.filter(e=>e[0]==='COMMIT').length,1);
+  assert.equal(logs.length,1);assert.equal(logs[0].committed,true);
+  assert.equal(logs[0].args[0],'[NS_TICKETS_ID_RECONCILED]');
+  const audit=JSON.parse(logs[0].args[1]);
+  assert.equal(audit.idsReconciliados,1);
+  assert.deepEqual(audit.detalles,[{ticket:'CASO-101',idAnterior:'999',idNetSuite:'101'}]);
+  assert.match(repository.insertStatement(1),/`id_interno`=COALESCE\(VALUES\(`id_interno`\),`id_interno`\)/);
+});
+test('Lote mixto de 55 tickets: seis discrepancias historicas no bloquean los demas',async t=>{
+  const records=Array.from({length:55},(_,i)=>mapping.convertRow(
+    row(String(101+i),'CASO-'+(101+i),i+1),mapping.COLUMNS,schema(),'DD/MM/YYYY'));
+  const existing=records.slice(0,6).map(r=>({ticket:r.ticket,id_interno:String(Number(r.id_interno)+1000)}));
+  existing.push({ticket:records[6].ticket,id_interno:records[6].id_interno});
+  existing.push({ticket:records[7].ticket,id_interno:null});
+  const db=fakeDatabase({existing});const logs=[];
+  t.mock.method(console,'warn',(...args)=>logs.push(args));
+  assert.deepEqual(await repository.publishRows(records,db),{filasConfirmadas:55});
+  assert.equal(db.data.length,2);
+  assert.deepEqual(db.data.flat(),records.flatMap(r=>mapping.COLUMNS.map(c=>r[c])));
+  assert.equal(db.events.filter(e=>e[0]==='COMMIT').length,1);
+  assert.equal(db.events.filter(e=>e[0]==='ROLLBACK').length,0);
+  assert.equal(JSON.parse(logs[0][1]).idsReconciliados,6);
+});
+test('Con ID correcto o vacio no genera alerta de discrepancia historica',async t=>{
+  const db=fakeDatabase({existing:[{ticket:'CASO-101',id_interno:'101'},{ticket:'CASO-102',id_interno:null}]});
+  const records=[row(),row('102','CASO-102',2)].map(r=>mapping.convertRow(r,mapping.COLUMNS,schema(),'DD/MM/YYYY'));
+  const warn=t.mock.method(console,'warn',()=>{});
+  assert.equal((await repository.publishRows(records,db)).filasConfirmadas,2);
+  assert.equal(warn.mock.callCount(),0);
+});
+test('Si falla DML no registra IDs reconciliados ni confirma lote',async t=>{
+  const db=fakeDatabase({existing:[{ticket:'CASO-101',id_interno:'999'}],failInsert:true});
+  const record=mapping.convertRow(row(),mapping.COLUMNS,schema(),'DD/MM/YYYY');
+  const warn=t.mock.method(console,'warn',()=>{});
+  await assert.rejects(repository.publishRows([record],db),/MOCK INSERT FAILURE/);
   assert.equal(db.events.filter(e=>e[0]==='ROLLBACK').length,1);
   assert.equal(db.events.filter(e=>e[0]==='COMMIT').length,0);
+  assert.equal(warn.mock.callCount(),0);
+});
+test('Fallo de telemetria posterior al COMMIT no impide confirmar',async t=>{
+  const db=fakeDatabase({existing:[{ticket:'CASO-101',id_interno:'999'}]});
+  const record=mapping.convertRow(row(),mapping.COLUMNS,schema(),'DD/MM/YYYY');
+  t.mock.method(console,'warn',()=>{throw Error('MOCK LOG FAILURE');});
+  assert.deepEqual(await repository.publishRows([record],db),{filasConfirmadas:1});
+  assert.equal(db.events.filter(e=>e[0]==='COMMIT').length,1);
+  assert.equal(db.events.filter(e=>e[0]==='ROLLBACK').length,0);
 });
 test('Error de INSERT hace ROLLBACK y no confirma',async()=>{
   const db=fakeDatabase({failInsert:true});const record=mapping.convertRow(row(),mapping.COLUMNS,schema(),'DD/MM/YYYY');
