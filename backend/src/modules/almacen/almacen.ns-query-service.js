@@ -84,7 +84,7 @@ function pagination(total, pageValuesObject) {
   return {page:pageValuesObject.page,pageSize:pageValuesObject.pageSize,total:Number(total || 0),pages:Math.max(1,Math.ceil(Number(total || 0)/pageValuesObject.pageSize))};
 }
 
-async function activeSource(scope, conn = db) {
+async function activeSource(scope, conn = db, {lock=false} = {}) {
   const [rows] = await conn.query(
     `SELECT id_lote AS loteImportacion,fecha_corte AS fechaCorte,publicado_en AS fechaImportacion
        FROM almacen_ns_lotes
@@ -92,7 +92,8 @@ async function activeSource(scope, conn = db) {
         AND activo=1 AND estado='PUBLICADO' AND es_completo=1
         AND publicado_en IS NOT NULL AND fecha_corte IS NOT NULL
         AND filas_esperadas>0 AND filas_esperadas=filas_recibidas AND filas_validas=filas_recibidas
-      ORDER BY publicado_en DESC LIMIT 1`
+      AND clave_inventario_activo=1
+      ORDER BY publicado_en DESC LIMIT 1` + (lock ? ' FOR UPDATE' : '')
   );
   if (!rows.length) return null;
   const item = rows[0];
@@ -419,7 +420,7 @@ async function getAuditSample(scope,query={}) {
 }
 
 module.exports={
-  readScope,activeSource,listSources,getDashboard,getInventory,getCatalogs,getCompany,
+  readScope,activeSource,catalogLot,listSources,getDashboard,getInventory,getCatalogs,getCompany,
   getWarehouses,getTop,getStock,getStockReabasto,
   getLoanCatalogs,getLoanSummary,getLoans,getLoanReturns,getLoanPendingCompanies,assignLoanCompany,getGuardCatalogs,getGuards,
   getAuditCatalogs,getAuditSample

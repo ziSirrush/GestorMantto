@@ -8,6 +8,11 @@
 const express = require('express');
 const { almacenNsAccessGuard } = require('./almacen.ns-access-guard');
 const ns = require('./almacen.ns-query-service');
+const { hasEffectivePermission } = require('../../services/permissions/effective-permission.service');
+const { createLoanService } = require('./almacen.prestamos-operation-service');
+const loanOperations = createLoanService(require('../../config/db'), {
+  activeSource:ns.activeSource, catalogLot:ns.catalogLot, hasPermission:hasEffectivePermission
+});
 const audit = require('./almacen.ns-audit-service');
 const nsSyncRoutes = require('./almacen.ns-sync-routes');
 const router = express.Router();
@@ -75,6 +80,7 @@ router.get('/prestamos/pendientes-empresa',...guard(PERMISSION.prestamos),read(s
 router.patch('/prestamos/pendientes-empresa',...guard(PERMISSION.prestamos),write((scope,body)=>ns.assignLoanCompany(scope,body)));
 router.get('/prestamos/resumen',...guard(PERMISSION.prestamos),read((scope,q)=>ns.getLoanSummary(scope,q)));
 router.get('/prestamos',...guard(PERMISSION.prestamos),read((scope,q)=>ns.getLoans(scope,q)));
+router.post('/prestamos',...guard(PERMISSION.prestamos),write((scope,body,req)=>loanOperations.createLoan(scope,body,req)));
 router.get('/prestamos/devoluciones',...guard(PERMISSION.prestamos),read((scope,q)=>ns.getLoanReturns(scope,q)));
 router.get('/resguardos/catalogos',...guard(PERMISSION.resguardos),read(scope=>ns.getGuardCatalogs(scope)));
 router.get('/resguardos',...guard(PERMISSION.resguardos),read((scope,q)=>ns.getGuards(scope,q)));
