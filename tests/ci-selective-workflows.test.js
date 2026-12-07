@@ -56,3 +56,20 @@ test('el respaldo exacto de ambos YAML esta dentro del repositorio', () => {
     assert.ok(read('docs/ci-backups/2026-11-09/' + filename + '.bak').includes('workflow_dispatch:'));
   }
 });
+
+test('CI y despliegues fijan Node.js 24 en todos los jobs que ejecutan Node', () => {
+  for (const [filename, expected] of [
+    ['main_mantto-gestor-api.yml', 2],
+    ['pages.yml', 2],
+    ['release-cobranza-cor-qa.yml', 1]
+  ]) {
+    const workflow = read('.github/workflows/' + filename);
+    const setups = [...workflow.matchAll(/^\s*(?:-\s+)?uses:\s*actions\/setup-node@[a-f0-9]{40}\b[^\n]*\n\s+with:\s*\n\s+node-version:\s*['"]?24\.x['"]?\s*$/gm)];
+    const allSetups = [...workflow.matchAll(/^\s*(?:-\s+)?uses:\s*actions\/setup-node@/gm)];
+    const versions = [...workflow.matchAll(/^\s*node-version:\s*([^\n]+)/gm)];
+    assert.equal(setups.length, expected, filename);
+    assert.equal(allSetups.length, expected, filename);
+    assert.equal(versions.length, expected, filename);
+    assert.ok(versions.every(m => m[1].trim() === "'24.x'"), filename);
+  }
+});

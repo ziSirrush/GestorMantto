@@ -10,13 +10,14 @@ const root = path.resolve(__dirname, '..');
 const read = relative => fs.readFileSync(path.join(root, relative), 'utf8');
 
 function actionReferences(source) {
-  return [...source.matchAll(/^\s*uses:\s*([^\s#]+)/gm)].map(match => match[1]);
+  return [...source.matchAll(/^\s*(?:-\s+)?uses:\s*([^\s#]+)/gm)].map(match => match[1]);
 }
 
 test('L-04: todas las acciones externas están fijadas a commits inmutables', () => {
   for (const workflow of [
     read('.github/workflows/main_mantto-gestor-api.yml'),
-    read('.github/workflows/pages.yml')
+    read('.github/workflows/pages.yml'),
+    read('.github/workflows/release-cobranza-cor-qa.yml')
   ]) {
     const references = actionReferences(workflow);
     assert.ok(references.length > 0);
