@@ -1,9 +1,9 @@
 'use strict';
 
 // Préstamos: lectura independiente de la tabla oficial en Aiven.
-// No depende del lote Inventario 230 ni permite consultar fuera de las
-// subsidiarias del usuario efectivo. La unica escritura humana permitida en
-// este servicio es clasificar la empresa de responsables aun no conciliados.
+// Saldo oficial en Aiven: las devoluciones válidas no alteran la cantidad
+// original. La condición física se valida al registrar la devolución;
+// los registros rechazados, cancelados o pendientes no descuentan.
 const db = require('../../config/db');
 
 const COMPANY_SQL = "REPLACE(REPLACE(REPLACE(UPPER(CONVERT(TRIM(p.empresa) USING utf8mb4)) COLLATE utf8mb4_unicode_ci, '.', ''), ' ', ''), ',', '')";
@@ -51,7 +51,35 @@ const CATALOG_COST_JOIN = `LEFT JOIN (
       UPPER(CONVERT(TRIM(p.ag) USING utf8mb4)) COLLATE utf8mb4_unicode_ci`;
 
 const CATALOG_UNIT_COST_SQL = 'cat.costo_unitario_catalogo';
-const CATALOG_TOTAL_COST_SQL = '(p.cantidad * cat.costo_unitario_catalogo)';
+// Agregar por préstamo antes del JOIN: evita multiplicar cantidades e importes.
+const RETURN_JOIN = `LEFT JOIN (
+    SELECT id_prestamo, SUM(cantidad_devuelta) AS cantidad_devuelta
+    FROM almacen_ns_prestamos_devoluciones
+    WHERE estatus_validacion='VALIDADA'
+    GROUP BY id_prestamo
+  ) d ON d.id_prestamo=p.id_prestamo`;
+const RETURN_QTY_SQL = 'COALESCE(d.cantidad_devuelta, 0)';
+const RAW_BALANCE_SQL = '(p.cantidad - ' + RETURN_QTY_SQL + ')';
+const INVALID_SQL = '(p.cantidad IS NULL OR p.cantidad <= 0 OR ' + RAW_BALANCE_SQL + ' < 0)';
+const BALANCE_SQL = '(CASE WHEN ' + INVALID_SQL + ' THEN NULL ELSE ' + RAW_BALANCE_SQL + ' END)';
+const CATALOG_TOTAL_COST_SQL = '(' + BALANCE_SQL + ' * cat.costo_unitario_catalogo)';
+const CLOSED_SQL = '(p.cantidad > 0 AND ' + RAW_BALANCE_SQL + ' = 0)';
+const ACTIVE_SQL = '(' + INVALID_SQL + ' OR ' + RAW_BALANCE_SQL + ' > 0)';
+const AGE_ORDER = ['0-30 DIAS', '31-60 DIAS', '61-90 DIAS', '+90 DIAS', 'SIN CLASIFICAR'];
+// today se construye exclusivamente con cdmxDate(), nunca desde una petición.
+const AGE_SQL = today => `CASE
+  WHEN p.fecha_evento IS NULL OR DATEDIFF('${today}', p.fecha_evento) < 0 THEN 'SIN CLASIFICAR'
+  WHEN DATEDIFF('${today}', p.fecha_evento) <= 30 THEN '0-30 DIAS'
+  WHEN DATEDIFF('${today}', p.fecha_evento) <= 60 THEN '31-60 DIAS'
+  WHEN DATEDIFF('${today}', p.fecha_evento) <= 90 THEN '61-90 DIAS'
+  ELSE '+90 DIAS' END`;
+const STATUS_SQL = `CASE WHEN ${INVALID_SQL} THEN 'INCONSISTENTE'
+  WHEN ${RAW_BALANCE_SQL} = 0 THEN 'DEVUELTO'
+  WHEN ${RETURN_QTY_SQL} > 0 THEN 'PARCIAL'
+  ELSE 'ACTIVO' END`;
+function sortAges(rows, label) {
+  return rows.sort((a,b) => AGE_ORDER.indexOf(label(a)) - AGE_ORDER.indexOf(label(b)));
+}
 
 function failScope() {
   const e = new Error('No existe un alcance autorizado para consultar Préstamos.');
@@ -81,10 +109,14 @@ function authorizedCompanies(scope) {
   return values;
 }
 
-function loanWhere(scope, query = {}) {
+function loanWhere(scope, query = {}, today = cdmxDate()) {
   const companies = authorizedCompanies(scope);
   const clauses = [COMPANY_SQL + ' IN (?)'];
   const args = [companies];
+  const status = String(query.status || 'ACTIVOS').toUpperCase();
+  if (status === 'ACTIVOS') clauses.push(ACTIVE_SQL);
+  else if (status === 'DEVUELTOS') clauses.push(CLOSED_SQL);
+  else if (status !== 'TODOS') throw assignmentError('Estatus de préstamo inválido.', 400, 'ALMACEN_PRESTAMOS_ESTATUS_INVALID');
   const company = String(query.company || '').trim().slice(0, 255);
   if (company && company !== 'todas') {
     clauses.push('p.empresa = ?');
@@ -97,7 +129,7 @@ function loanWhere(scope, query = {}) {
   }
   const age = String(query.age || '').trim().slice(0, 80);
   if (age && age !== 'todas') {
-    clauses.push("COALESCE(NULLIF(TRIM(p.antiguedad), ''), 'SIN CLASIFICAR') = ?");
+    clauses.push('(' + AGE_SQL(today) + ') = ?');
     args.push(age);
   }
   const search = String(query.q || '').trim().slice(0, MAX_QUERY);
@@ -151,14 +183,15 @@ function cdmxDate() {
 }
 
 async function getLoanCatalogs(scope) {
-  const f = loanWhere(scope);
+  const today = cdmxDate();
+  const f = loanWhere(scope, {}, today);
   const [companies, responsibles, ages] = await Promise.all([
-    db.query('SELECT p.empresa AS empresa, COUNT(*) AS total FROM almacen_ns_prestamos p ' +
+    db.query('SELECT p.empresa AS empresa, COUNT(*) AS total FROM almacen_ns_prestamos p ' + RETURN_JOIN + ' ' +
       f.where + ' GROUP BY p.empresa ORDER BY p.empresa', f.args),
-    db.query('SELECT DISTINCT ' + RESPONSIBLE_SQL + ' AS responsable FROM almacen_ns_prestamos p ' +
+    db.query('SELECT DISTINCT ' + RESPONSIBLE_SQL + ' AS responsable FROM almacen_ns_prestamos p ' + RETURN_JOIN + ' ' +
       f.where + ' ORDER BY responsable', f.args),
-    db.query("SELECT DISTINCT COALESCE(NULLIF(TRIM(p.antiguedad), ''), 'SIN CLASIFICAR') AS antiguedad " +
-      'FROM almacen_ns_prestamos p ' + f.where + ' ORDER BY antiguedad', f.args)
+    db.query('SELECT DISTINCT ' + AGE_SQL(today) + ' AS antiguedad ' +
+      'FROM almacen_ns_prestamos p ' + RETURN_JOIN + ' ' + f.where + ' ORDER BY antiguedad', f.args)
   ]);
   const total = companies[0].reduce((sum, row) => sum + Number(row.total || 0), 0);
   return {
@@ -166,28 +199,29 @@ async function getLoanCatalogs(scope) {
     source: loanSource(scope, total),
     companies: companies[0].map(row => row.empresa),
     responsibles: responsibles[0].map(row => row.responsable),
-    ages: ages[0].map(row => row.antiguedad)
+    ages: sortAges(ages[0].map(row => row.antiguedad), x => x)
   };
 }
 
 async function getLoanSummary(scope, query = {}) {
-  const f = loanWhere(scope, { company: query.company });
   const today = cdmxDate();
+  const f = loanWhere(scope, { company: query.company }, today);
   const [stats, ages, responsibles] = await Promise.all([
-    db.query('SELECT COUNT(*) AS articulos, SUM(p.cantidad) AS piezas, ' +
+    db.query('SELECT COUNT(*) AS articulos, SUM(' + BALANCE_SQL + ') AS piezas, ' +
+      'SUM(CASE WHEN ' + INVALID_SQL + ' THEN 1 ELSE 0 END) AS inconsistenciasSaldo, ' +
       'SUM(' + CATALOG_TOTAL_COST_SQL + ') AS valorTotal, COUNT(DISTINCT NULLIF(TRIM(p.responsable), \'\')) AS responsables, ' +
       'SUM(CASE WHEN COALESCE(cat.costos_distintos_catalogo,0)>1 THEN 1 ELSE 0 END) AS discrepanciasCosto ' +
-      'FROM almacen_ns_prestamos p ' + CATALOG_COST_JOIN + ' ' + f.where, f.args),
-    db.query("SELECT COALESCE(NULLIF(TRIM(p.antiguedad), ''), 'SIN CLASIFICAR') AS antiguedad, " +
+      'FROM almacen_ns_prestamos p ' + RETURN_JOIN + ' ' + CATALOG_COST_JOIN + ' ' + f.where, f.args),
+    db.query('SELECT ' + AGE_SQL(today) + ' AS antiguedad, ' +
       'COUNT(*) AS articulos, SUM(' + CATALOG_TOTAL_COST_SQL + ') AS valorTotal ' +
-      'FROM almacen_ns_prestamos p ' + CATALOG_COST_JOIN + ' ' + f.where + ' GROUP BY antiguedad ORDER BY antiguedad', f.args),
+      'FROM almacen_ns_prestamos p ' + RETURN_JOIN + ' ' + CATALOG_COST_JOIN + ' ' + f.where + ' GROUP BY 1 ORDER BY antiguedad', f.args),
     db.query('SELECT ' + RESPONSIBLE_SQL + ' AS responsable, COUNT(*) AS articulos, ' +
-      'SUM(p.cantidad) AS cantidad, SUM(' + CATALOG_TOTAL_COST_SQL + ') AS valorTotal, ' +
+      'SUM(' + BALANCE_SQL + ') AS cantidad, SUM(' + CATALOG_TOTAL_COST_SQL + ') AS valorTotal, ' +
       'SUM(CASE WHEN COALESCE(cat.costos_distintos_catalogo,0)>1 THEN 1 ELSE 0 END) AS discrepanciasCosto, ' +
       'MIN(p.fecha_evento) AS desde, ' +
       'CASE WHEN MIN(p.fecha_evento) IS NULL THEN NULL ELSE GREATEST(0, DATEDIFF(?, MIN(p.fecha_evento))) END AS diasPrestamo, ' +
       "COUNT(DISTINCT NULLIF(TRIM(p.sitio), '')) AS sitios " +
-      'FROM almacen_ns_prestamos p ' + CATALOG_COST_JOIN + ' ' + f.where +
+      'FROM almacen_ns_prestamos p ' + RETURN_JOIN + ' ' + CATALOG_COST_JOIN + ' ' + f.where +
       ' GROUP BY responsable ORDER BY valorTotal DESC, responsable', [today, ...f.args])
   ]);
   const k = stats[0][0] || {};
@@ -201,13 +235,14 @@ async function getLoanSummary(scope, query = {}) {
       piezas: numeric(k.piezas),
       valorTotal: totalValue,
       responsables: Number(k.responsables || 0),
-      discrepanciasCosto: Number(k.discrepanciasCosto || 0)
+      discrepanciasCosto: Number(k.discrepanciasCosto || 0),
+      inconsistenciasSaldo: Number(k.inconsistenciasSaldo || 0)
     },
-    ages: ages[0].map(row => ({
+    ages: sortAges(ages[0].map(row => ({
       antiguedad: row.antiguedad,
       articulos: Number(row.articulos || 0),
       valorTotal: numeric(row.valorTotal)
-    })),
+    })), row => row.antiguedad),
     rows: responsibles[0].map(row => ({
       responsable: row.responsable,
       articulos: Number(row.articulos || 0),
@@ -224,26 +259,30 @@ async function getLoanSummary(scope, query = {}) {
 }
 
 async function getLoans(scope, query = {}) {
-  const f = loanWhere(scope, query);
+  const today = cdmxDate();
+  const f = loanWhere(scope, query, today);
   const pg = Number(query.page);
   const page = Number.isInteger(pg) && pg >= 1 ? Math.min(pg, 1000000) : 1;
   const offset = (page - 1) * PAGE_SIZE;
-  const today = cdmxDate();
   const [data, stats] = await Promise.all([
     db.query('SELECT p.id_prestamo AS id, p.id_articulo_ns AS idArticuloNs, ' +
       'p.nombre_articulo AS articulo, p.codigo, p.ag, p.empresa, ' +
-      'p.responsable, p.sitio, p.cantidad, ' + CATALOG_TOTAL_COST_SQL + ' AS costo, ' +
+      'p.responsable, p.sitio, p.cantidad AS cantidadPrestada, ' +
+      RETURN_QTY_SQL + ' AS cantidadDevuelta, ' + BALANCE_SQL + ' AS cantidad, ' +
+      BALANCE_SQL + ' AS saldoPendiente, ' + RAW_BALANCE_SQL + ' AS saldoCalculado, ' +
+      STATUS_SQL + ' AS estatus, ' + CATALOG_TOTAL_COST_SQL + ' AS costo, ' +
       CATALOG_UNIT_COST_SQL + ' AS costoUnitario, ' +
       'COALESCE(cat.costos_distintos_catalogo,0) AS costosCatalogo, ' +
       'CASE WHEN COALESCE(cat.costos_distintos_catalogo,0)>1 THEN 1 ELSE 0 END AS costoDiscrepante, ' +
       'p.fecha_evento AS fecha, ' +
       'CASE WHEN p.fecha_evento IS NULL THEN NULL ELSE GREATEST(0, DATEDIFF(?, p.fecha_evento)) END AS dias, ' +
-      'p.antiguedad FROM almacen_ns_prestamos p ' + CATALOG_COST_JOIN + ' ' + f.where +
+      AGE_SQL(today) + ' AS antiguedad FROM almacen_ns_prestamos p ' + RETURN_JOIN + ' ' + CATALOG_COST_JOIN + ' ' + f.where +
       ' ORDER BY p.id_prestamo DESC LIMIT ? OFFSET ?', [today, ...f.args, PAGE_SIZE, offset]),
-    db.query('SELECT COUNT(*) AS articulos, SUM(p.cantidad) AS cantidad, ' +
+    db.query('SELECT COUNT(*) AS articulos, SUM(' + BALANCE_SQL + ') AS cantidad, ' +
+      'SUM(CASE WHEN ' + INVALID_SQL + ' THEN 1 ELSE 0 END) AS inconsistenciasSaldo, ' +
       'SUM(' + CATALOG_TOTAL_COST_SQL + ') AS valorTotal, ' +
       'SUM(CASE WHEN COALESCE(cat.costos_distintos_catalogo,0)>1 THEN 1 ELSE 0 END) AS discrepanciasCosto ' +
-      'FROM almacen_ns_prestamos p ' + CATALOG_COST_JOIN + ' ' + f.where, f.args)
+      'FROM almacen_ns_prestamos p ' + RETURN_JOIN + ' ' + CATALOG_COST_JOIN + ' ' + f.where, f.args)
   ]);
   const row = stats[0][0] || {};
   const total = Number(row.articulos || 0);
@@ -252,6 +291,10 @@ async function getLoans(scope, query = {}) {
     source: loanSource(scope, total),
     rows: data[0].map(item => ({
       ...item, cantidad: numeric(item.cantidad),
+      cantidadPrestada: numeric(item.cantidadPrestada),
+      cantidadDevuelta: numeric(item.cantidadDevuelta),
+      saldoPendiente: numeric(item.saldoPendiente),
+      saldoCalculado: numeric(item.saldoCalculado),
       costo: numeric(item.costo), costoUnitario: numeric(item.costoUnitario),
       costosCatalogo: Number(item.costosCatalogo || 0),
       costoDiscrepante: Number(item.costoDiscrepante || 0) > 0,
@@ -261,12 +304,62 @@ async function getLoans(scope, query = {}) {
       articulos: total,
       cantidad: numeric(row.cantidad),
       valorTotal: numeric(row.valorTotal),
-      discrepanciasCosto: Number(row.discrepanciasCosto || 0)
+      discrepanciasCosto: Number(row.discrepanciasCosto || 0),
+      inconsistenciasSaldo: Number(row.inconsistenciasSaldo || 0)
     },
     pagination: {
       page, pageSize: PAGE_SIZE, total, pages: Math.max(1, Math.ceil(total / PAGE_SIZE))
     }
   };
+}
+
+// El historial de entradas usa el alcance del préstamo padre, no el folio
+// aportado por el cliente. No hay escritura ni aprobación adicional aquí.
+async function getLoanReturns(scope, query = {}) {
+  const companies = authorizedCompanies(scope);
+  const clauses = [COMPANY_SQL + ' IN (?)'];
+  const args = [companies];
+  const company = String(query.company || '').trim();
+  if (company && company !== 'todas') {
+    if (company.length > 255) throw assignmentError('Empresa inválida.',400,'ALMACEN_PRESTAMOS_EMPRESA_INVALID');
+    clauses.push('p.empresa = ?'); args.push(company);
+  }
+  const folio = String(query.folio || '').trim();
+  if (folio) {
+    if (folio.length > 100) throw assignmentError('Folio inválido.',400,'ALMACEN_PRESTAMOS_FOLIO_INVALID');
+    clauses.push('r.folio_devolucion = ?'); args.push(folio);
+  }
+  const loanId = String(query.loanId || '').trim();
+  if (loanId) {
+    if (!/^[1-9]\d{0,19}$/.test(loanId) || BigInt(loanId) > 18446744073709551615n) {
+      throw assignmentError('Préstamo inválido.',400,'ALMACEN_PRESTAMOS_ID_INVALID');
+    }
+    clauses.push('r.id_prestamo = ?'); args.push(loanId);
+  }
+  const status = String(query.status || 'TODOS').toUpperCase();
+  if (status !== 'TODOS') {
+    if (!['PENDIENTE','VALIDADA','RECHAZADA','CANCELADA'].includes(status)) {
+      throw assignmentError('Estatus de devolución inválido.',400,'ALMACEN_PRESTAMOS_ESTATUS_INVALID');
+    }
+    clauses.push('r.estatus_validacion = ?'); args.push(status);
+  }
+  const pg = Number(query.page);
+  const page = Number.isInteger(pg) && pg >= 1 ? Math.min(pg,1000000) : 1;
+  const offset = (page - 1) * PAGE_SIZE;
+  const from = ' FROM almacen_ns_prestamos_devoluciones r INNER JOIN almacen_ns_prestamos p ON p.id_prestamo=r.id_prestamo WHERE ' + clauses.join(' AND ');
+  const [data, count] = await Promise.all([
+    db.query('SELECT r.id_devolucion AS id, r.id_prestamo AS idPrestamo, r.folio_devolucion AS folio, ' +
+      'r.fecha_devolucion AS fecha, r.cantidad_devuelta AS cantidadDevuelta, r.personal_devuelve AS personalDevuelve, ' +
+      'r.sitio_origen AS sitioOrigen, r.condicion_material AS condicion, r.observaciones, ' +
+      'r.estatus_validacion AS estatus, r.fecha_resolucion AS fechaResolucion, r.observaciones_validacion AS observacionesValidacion, ' +
+      'p.empresa, p.responsable, p.nombre_articulo AS articulo, p.id_articulo_ns AS idArticuloNs, p.ag' +
+      from + ' ORDER BY r.fecha_devolucion DESC,r.id_devolucion DESC LIMIT ? OFFSET ?', [...args,PAGE_SIZE,offset]),
+    db.query('SELECT COUNT(*) AS total' + from,args)
+  ]);
+  const total = Number(count[0][0]?.total || 0);
+  return {ok:true, available:total > 0, kind:'DEVOLUCIONES',
+    rows:data[0].map(row => ({...row,cantidadDevuelta:numeric(row.cantidadDevuelta)})),
+    pagination:{page,pageSize:PAGE_SIZE,total,pages:Math.max(1,Math.ceil(total/PAGE_SIZE))}};
 }
 
 async function getPendingCompanyAssignments(scope) {
@@ -334,6 +427,7 @@ module.exports = {
   getLoanCatalogs,
   getLoanSummary,
   getLoans,
+  getLoanReturns,
   getPendingCompanyAssignments,
   assignLoanCompany
 };

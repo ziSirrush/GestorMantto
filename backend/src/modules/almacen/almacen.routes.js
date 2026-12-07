@@ -75,6 +75,7 @@ router.get('/prestamos/pendientes-empresa',...guard(PERMISSION.prestamos),read(s
 router.patch('/prestamos/pendientes-empresa',...guard(PERMISSION.prestamos),write((scope,body)=>ns.assignLoanCompany(scope,body)));
 router.get('/prestamos/resumen',...guard(PERMISSION.prestamos),read((scope,q)=>ns.getLoanSummary(scope,q)));
 router.get('/prestamos',...guard(PERMISSION.prestamos),read((scope,q)=>ns.getLoans(scope,q)));
+router.get('/prestamos/devoluciones',...guard(PERMISSION.prestamos),read((scope,q)=>ns.getLoanReturns(scope,q)));
 router.get('/resguardos/catalogos',...guard(PERMISSION.resguardos),read(scope=>ns.getGuardCatalogs(scope)));
 router.get('/resguardos',...guard(PERMISSION.resguardos),read((scope,q)=>ns.getGuards(scope,q)));
 
