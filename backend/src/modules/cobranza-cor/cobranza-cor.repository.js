@@ -17,6 +17,7 @@ const FUENTE_MUTABLE_COLUMNS_COR = Object.freeze([
   'porcentaje',
   'fondo_garantia',
   'porcentaje_fondo_garantia',
+  'deuda', 'fecha_promesa_pago', 'fondo_garantia_general', 'porcentaje_fondo_garantia_general', 'fondo_garantia_individual',
   'iva_general_pct',
   'condicion',
   'moneda',
@@ -113,6 +114,13 @@ async function pagosManualesSchemaReady_cor(connection) {
     && ['id_pago_cor', 'id_rel_pago_origen', 'tipo_cambio', 'importe_mxn'].every(name => columns.get(name).is_nullable === 'YES')
     && ['estatus_pago', 'moneda', 'origen_registro'].every(name => columns.get(name).is_nullable === 'NO')
     && /^decimal\(18,2\)$/i.test(String(columns.get('importe_aplicado').column_type));
+}
+
+async function seccionDSchemaReady_cor(connection) {
+  const required=['deuda','fecha_promesa_pago','fondo_garantia_general','porcentaje_fondo_garantia_general','fondo_garantia_individual'];
+  const [rows]=await connection.query('SELECT COLUMN_NAME AS column_name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?',[TABLES_COR.fuente]);
+  const found=new Set(rows.map(row=>String(row.column_name).toLowerCase()));
+  return required.every(name=>found.has(name));
 }
 
 async function insertRecord_cor(connection, tableName, record) {
@@ -390,7 +398,7 @@ async function getEstadoCuentaByPpns_cor(connection, ppns, visibleUserIds = null
   return rows[0] || null;
 }
 
-async function listFuenteEstadoCuenta_cor(connection, ppns) {
+async function listFuenteEstadoCuenta_cor(connection, ppns, seccionD = false) {
   const keys = Array.isArray(ppns) ? ppns : [ppns];
   if (!keys.length) return [];
   const match = Array.isArray(ppns)
@@ -406,6 +414,7 @@ async function listFuenteEstadoCuenta_cor(connection, ppns) {
        f.porcentaje,
        f.fondo_garantia,
        f.porcentaje_fondo_garantia,
+       ${seccionD ? "f.deuda, DATE_FORMAT(f.fecha_promesa_pago, '%Y-%m-%d') AS fecha_promesa_pago, f.fondo_garantia_general, f.porcentaje_fondo_garantia_general, f.fondo_garantia_individual," : ''}
        f.iva_general_pct,
        f.condicion,
        f.moneda,
@@ -1095,6 +1104,7 @@ module.exports = {
   TABLES_COR,
   getConnection_cor,
   pagosManualesSchemaReady_cor,
+  seccionDSchemaReady_cor,
   insertRecord_cor,
   updateAditiva_cor,
   canAccessPpns_cor,

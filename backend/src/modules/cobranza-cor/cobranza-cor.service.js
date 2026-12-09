@@ -2,6 +2,10 @@
 
 const repository = require('./cobranza-cor.repository');
 const pagosRepository = require('./cobranza-cor-pagos.repository');
+const deudaDomain = require('./cobranza-cor-deuda.domain');
+async function seccionDMode_cor(connection) {
+  return typeof repository.seccionDSchemaReady_cor === 'function' && await repository.seccionDSchemaReady_cor(connection);
+}
 
 const BATCH_SIZE = 300;
 const MAX_RECORDS = 5000;
@@ -621,7 +625,9 @@ async function cargarFacturas_cor(payload, integrationAuth = null) {
   let processedBatches = 0;
   const connection = await repository.getConnection_cor();
   try {
+    const seccionD=await seccionDMode_cor(connection);
     for (const batch of splitBatches_cor(normalized.valid)) {
+      const deudaCache=new Map();
       await connection.beginTransaction();
       try {
         for (let position = 0; position < batch.length; position += 1) {
@@ -675,6 +681,7 @@ async function cargarFacturas_cor(payload, integrationAuth = null) {
               created_by: null,
               updated_by: null
             });
+            if(seccionD&&deudaDomain.current({factura:item.record.factura,estatus_factura_origen:item.record.estatus_factura_origen})) await activarDeudaFactura_cor(connection,item.record.ppns,hito.id_fuente_cor,deudaCache);
             await connection.query(`RELEASE SAVEPOINT ${savepoint}`);
             inserted += 1;
             if (pagadaHistorica) pagadasHistoricas += 1;
@@ -852,6 +859,13 @@ function serializeFuenteEstadoCuenta_cor(row, applied = 0, pagadaHistorica = fal
     porcentaje: numberOrNull_cor(row?.porcentaje),
     fondo_garantia: Number(row?.fondo_garantia) === 1,
     porcentaje_fondo_garantia: numberOrNull_cor(row?.porcentaje_fondo_garantia) ?? 0,
+    ...(Object.prototype.hasOwnProperty.call(row||{},'deuda') ? {
+      deuda: row.deuda==null?null:Number(row.deuda)===1,
+      fecha_promesa_pago: cleanText_cor(row.fecha_promesa_pago),
+      fondo_garantia_general: row.fondo_garantia_general==null?null:Number(row.fondo_garantia_general)===1,
+      porcentaje_fondo_garantia_general: numberOrNull_cor(row.porcentaje_fondo_garantia_general),
+      fondo_garantia_individual: row.fondo_garantia_individual==null?null:Number(row.fondo_garantia_individual)===1
+    } : {}),
     iva_general_pct: numberOrNull_cor(row?.iva_general_pct),
     condicion: cleanText_cor(row?.condicion),
     moneda: cleanText_cor(row?.moneda)?.toUpperCase() || null,
@@ -912,17 +926,18 @@ function buildEstadoCuentaSummary_cor(rows) {
     }
     const bucket = buckets.get(currency);
     bucket.registros += 1;
-    bucket.pagados += row.es_pagado ? 1 : 0;
-    bucket.no_pagados += row.es_pagado ? 0 : 1;
+    const paid=row.seccion_d&&row.es_parcial_integrado!==true&&row.saldo_por_cobrar_final!=null ? row.saldo_por_cobrar_final===0 : row.es_pagado;
+    bucket.pagados += paid ? 1 : 0;
+    bucket.no_pagados += paid ? 0 : 1;
     // Los parciales integrados no representan otra base contractual.
     if (row.es_parcial_integrado !== true) {
-      bucket.subtotal += row.subtotal || 0;
-      bucket.iva += row.iva || 0;
-      bucket.total += row.total || 0;
+      bucket.subtotal += (row.seccion_d ? row.subtotal_cobranza : row.subtotal) || 0;
+      bucket.iva += (row.seccion_d ? row.iva_cobranza : row.iva) || 0;
+      bucket.total += (row.seccion_d ? row.total_cobranza : row.total) || 0;
     }
-    bucket.cobrado += row.pago_contabilizado || 0;
+    bucket.cobrado += (row.seccion_d ? row.pago_cobranza : row.pago_contabilizado) || 0;
     // Un grupo aporta solo su ultimo saldo, no sus saldos intermedios.
-    bucket.pendiente += row.pendiente_contabilizado ?? row.pendiente_calculado ?? 0;
+    bucket.pendiente += (row.seccion_d ? row.pendiente_cobranza : (row.pendiente_contabilizado ?? row.pendiente_calculado)) ?? 0;
   });
 
   const priority = new Map([['USD', 1], ['MXN', 2], ['EUR', 3], ['SIN_MONEDA', 99]]);
@@ -1709,7 +1724,7 @@ function normalizeFacturaMutation_cor(payload) {
   };
 }
 
-function consolidarHitosEstadoCuenta_cor({ sourceRows, facturaRows, pagoRows, relacionPagoRows, movimientos, manual, manualIntegration }) {
+function consolidarHitosEstadoCuenta_cor({ sourceRows, facturaRows, pagoRows, relacionPagoRows, movimientos, manual, manualIntegration, seccionD = false, fechaCorte }) {
   // Incluir los contramovimientos negativos en el neto. Las referencias de
   // fechas (solo movimientos vigentes) son un conjunto separado del calculo.
   const paymentMaps = buildPaymentMaps_cor(facturaRows, manual ? movimientos : relacionPagoRows, manual);
@@ -1740,6 +1755,7 @@ function consolidarHitosEstadoCuenta_cor({ sourceRows, facturaRows, pagoRows, re
   );
   const physicalRows = attachFacturaRefsToHitos_cor(serializedRows, facturas);
   const detailRows = rollupPartialHitos_cor(physicalRows, paymentDetailsByHito);
+  if(seccionD) deudaDomain.decorate(detailRows,sourceRows,facturaRows,fechaCorte||require('./cobranza-cor-dashboard.domain').today_cor());
   const summary = buildEstadoCuentaSummary_cor(detailRows);
   return { facturas, physicalRows, detailRows, summary };
 }
@@ -1762,6 +1778,7 @@ async function dashboard_cor(query = {}, informationAccess) {
   let readTransaction = false;
   try {
     const manual = await manualMode_cor(connection);
+    const seccionD = await seccionDMode_cor(connection);
     const manualIntegration = manual ? require('./cobranza-cor-pagos-manuales.integration') : null;
     await connection.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
     await connection.query('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY');
@@ -1783,7 +1800,7 @@ async function dashboard_cor(query = {}, informationAccess) {
       const batch=projects.slice(i,i+BATCH_SIZE);
       const keys=batch.map(p=>p.ppns);
       const [sourceRows,facturaRows,pagoRows,relacionPagoRows]=await Promise.all([
-        repository.listFuenteEstadoCuenta_cor(connection,keys),
+        repository.listFuenteEstadoCuenta_cor(connection,keys,seccionD),
         repository.listFacturasEstadoCuenta_cor(connection,keys),
         manual?Promise.resolve([]):pagosRepository.listPagosEstadoCuenta_cor(connection,keys),
         manual?Promise.resolve([]):pagosRepository.listRelacionesEstadoCuenta_cor(connection,keys)
@@ -1799,7 +1816,7 @@ async function dashboard_cor(query = {}, informationAccess) {
         const detail=consolidarHitosEstadoCuenta_cor({
           sourceRows:sourceByProject.get(k)||[],facturaRows:facturaByProject.get(k)||[],
           pagoRows:pagosByProject.get(k)||[],relacionPagoRows:relacionesByProject.get(k)||[],
-          movimientos:movimientosByProject.get(k)||[],manual,manualIntegration
+          movimientos:movimientosByProject.get(k)||[],manual,manualIntegration,seccionD,fechaCorte
         });
         rowsByProject.set(k,detail.detailRows);
       }
@@ -1853,6 +1870,7 @@ async function detalleEstadoCuenta_cor(ppnsValue, informationAccess) {
   let readTransaction = false;
   try {
     const manual = await manualMode_cor(connection);
+    const seccionD = await seccionDMode_cor(connection);
     const manualIntegration = manual ? require('./cobranza-cor-pagos-manuales.integration') : null;
     if (manual) {
       await connection.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
@@ -1863,7 +1881,7 @@ async function detalleEstadoCuenta_cor(ppnsValue, informationAccess) {
     if (!row) throw httpError(404, 'PPNS no encontrado o fuera del alcance autorizado.');
     const project = serializeEstadoCuentaMain_cor(row);
     const [sourceRows, facturaRows, aditivaRows, pagoRows, relacionPagoRows] = await Promise.all([
-      repository.listFuenteEstadoCuenta_cor(connection, ppns),
+      repository.listFuenteEstadoCuenta_cor(connection, ppns, seccionD),
       repository.listFacturasEstadoCuenta_cor(connection, ppns),
       repository.listAditivasEstadoCuenta_cor(connection, project.ppns),
       manual ? Promise.resolve([]) : pagosRepository.listPagosEstadoCuenta_cor(connection, project.ppns),
@@ -1871,12 +1889,13 @@ async function detalleEstadoCuenta_cor(ppnsValue, informationAccess) {
     ]);
     const movimientos = manual ? await manualIntegration.listMovements_cor(connection, project.ppns) : [];
     const { facturas, physicalRows, detailRows, summary } = consolidarHitosEstadoCuenta_cor({
-      sourceRows, facturaRows, pagoRows, relacionPagoRows, movimientos, manual, manualIntegration
+      sourceRows, facturaRows, pagoRows, relacionPagoRows, movimientos, manual, manualIntegration, seccionD
     });
     const puedeEditar = manual && await manualIntegration.canEdit_cor({ actor: informationAccess?.actor_user_id, informationAccess, connection });
     if (readTransaction) { await connection.commit(); readTransaction = false; }
     return {
       ok: true,
+      seccion_d: seccionD,
       pagos_manuales: { habilitado: true, estructura_lista: manual, puede_editar: puedeEditar, movimientos },
       source: 'aiven',
       domain: 'CORELLIAN',
@@ -1971,11 +1990,13 @@ async function catalogoCrearEstadoCuenta_cor(query = {}, informationAccess) {
   const requestedPpns = cleanText_cor(query?.ppns, 100);
   const connection = await repository.getConnection_cor();
   try {
+    const seccionD = await seccionDMode_cor(connection);
     const projectRows = await repository.listCrearEstadoCuentaProyectos_cor(connection, visibleUserIds);
     const proyectos = projectRows.map(serializeEstadoCuentaProyectoForm_cor);
     if (!requestedPpns) {
       return {
         ok: true,
+        seccion_d: seccionD,
         source: 'aiven',
         domain: 'CORELLIAN',
         route: ROUTES_COR.estado_cuenta_crear_catalogo,
@@ -2004,6 +2025,7 @@ async function catalogoCrearEstadoCuenta_cor(query = {}, informationAccess) {
 
     return {
       ok: true,
+      seccion_d: seccionD,
       source: 'aiven',
       domain: 'CORELLIAN',
       route: ROUTES_COR.estado_cuenta_crear_catalogo,
@@ -2029,8 +2051,9 @@ async function formularioEstadoCuenta_cor(ppnsValue, informationAccess) {
     if (!row) throw httpError(404, 'PPNS no encontrado o fuera del alcance autorizado.');
 
     const manual = await manualMode_cor(connection);
+    const seccionD = await seccionDMode_cor(connection);
     const [sourceRows, equipmentRows, logOpsRows, relationRows, partidaRows, facturaRows, relacionPagoRows] = await Promise.all([
-      repository.listFuenteEstadoCuenta_cor(connection, ppns),
+      repository.listFuenteEstadoCuenta_cor(connection, ppns, seccionD),
       repository.listCrearEstadoCuentaEquipos_cor(connection, ppns),
       repository.listCrearEstadoCuentaLogOps_cor(connection, ppns),
       repository.listEquiposEstadoCuenta_cor(connection, ppns),
@@ -2043,6 +2066,23 @@ async function formularioEstadoCuenta_cor(ppnsValue, informationAccess) {
     const project = serializeEstadoCuentaMain_cor(row);
     const ivaGeneral = resolveIvaGeneralFromRows_cor(sourceRows);
     const paymentMaps = buildPaymentMaps_cor(facturaRows, relacionPagoRows, manual);
+    const formRows=attachFacturaRefsToHitos_cor(sourceRows.map((item) => {
+        const id = integerOrNull_cor(item.id_fuente_cor);
+        return serializeFuenteEstadoCuenta_cor(
+          item,
+          paymentMaps.aplicadoPorHito.get(id) || 0,
+          paymentMaps.hitosHistoricosSinRelacion.has(id)
+        );
+      }), paymentMaps.facturaGroups.map((group) => group.row));
+    if(seccionD){
+      const decorated=deudaDomain.decorate(rollupPartialHitos_cor(formRows),sourceRows,facturaRows,require('./cobranza-cor-dashboard.domain').today_cor());
+      const map=new Map(decorated.filter(row=>row.id_fuente_cor!=null).map(row=>[row.id_fuente_cor,row]));
+      for(const item of formRows){
+        const value=map.get(item.id_fuente_cor);
+        if(!value)continue;
+        for(const field of ['deuda','fecha_promesa_pago','tiene_factura_vigente','fondo_garantia','porcentaje_fondo_garantia','fondo_garantia_general','porcentaje_fondo_garantia_general','fondo_garantia_individual','id_hito_principal','saldo_por_cobrar_final']) item[field]=value[field]??null;
+      }
+    }
     return {
       ok: true,
       source: 'aiven',
@@ -2054,14 +2094,9 @@ async function formularioEstadoCuenta_cor(ppnsValue, informationAccess) {
         ...project,
         equipos_total: equipmentRows.length
       },
-      hitos: attachFacturaRefsToHitos_cor(sourceRows.map((item) => {
-        const id = integerOrNull_cor(item.id_fuente_cor);
-        return serializeFuenteEstadoCuenta_cor(
-          item,
-          paymentMaps.aplicadoPorHito.get(id) || 0,
-          paymentMaps.hitosHistoricosSinRelacion.has(id)
-        );
-      }), paymentMaps.facturaGroups.map((group) => group.row)),
+      hitos: formRows,
+      seccion_d: seccionD,
+      ...(seccionD ? { fondo_general: deudaDomain.general(sourceRows) } : {}),
       iva_general_pct: ivaGeneral.value,
       iva_general_mixed: ivaGeneral.mixed,
       partidas: partidaRows.map(serializeEstadoCuentaPartida_cor),
@@ -2213,6 +2248,11 @@ function normalizeEstadoCuentaMutation_cor(payload, mode) {
     return {
       id_fuente_cor: idFuenteCor,
       eliminar: false,
+      deuda: raw?.deuda==null?null:boolean_cor(raw.deuda,'Deuda'),
+      fecha_promesa_pago: date_cor(raw?.fecha_promesa_pago,'Fecha de promesa de pago'),
+      fondo_garantia_individual: raw?.fondo_garantia_individual==null?null:boolean_cor(raw.fondo_garantia_individual,'Fondo individual'),
+      fondo_garantia: raw?.fondo_garantia==null?null:boolean_cor(raw.fondo_garantia,'Fondo del hito'),
+      porcentaje_fondo_garantia: percentage01_cor(raw?.porcentaje_fondo_garantia,'Porcentaje de fondo del hito'),
       orden_hito: integer_cor(raw?.orden_hito ?? fila, `Orden del hito ${fila}`, { min: 1 }),
       porcentaje,
       condicion,
@@ -2295,6 +2335,7 @@ function normalizeEstadoCuentaMutation_cor(payload, mode) {
     contractual,
     fondo_garantia: fondoGarantia,
     porcentaje_fondo_garantia: porcentajeFondoGarantia,
+    seccion_d: payload.seccion_d===true,
     iva_general_pct_present: ivaGeneralPresent,
     iva_general_pct: ivaGeneralPct,
     partidas_presentes: partidasPresentes,
@@ -2303,6 +2344,46 @@ function normalizeEstadoCuentaMutation_cor(payload, mode) {
     equipos
   };
   return applyHitoFinancialRules_cor(normalized);
+}
+
+async function configurarHitosD_cor(connection,input,editing){
+  const ready=await seccionDMode_cor(connection);
+  if(!ready){if(input.seccion_d)throw httpError(409,'La estructura de Seccion D aun no esta disponible.');return;}
+  const previous=editing?await repository.listFuenteEstadoCuenta_cor(connection,input.ppns,true):[];
+  const previousById=new Map(previous.map(row=>[Number(row.id_fuente_cor),row]));
+  // Un cliente anterior no puede borrar las excepciones individuales ni los checks.
+  if(!input.seccion_d){
+    if(previous.some(row=>row.fondo_garantia_general!=null||row.deuda!=null))throw httpError(409,'Recarga BLT NOW antes de editar los hitos de Cobranza.');
+    return;
+  }
+  const invoiceRows=editing?await repository.listFacturasEstadoCuenta_cor(connection,input.ppns):[];
+  const oldGeneral=deudaDomain.general(previous),oldIndex=deudaDomain.invoiceIndex(previous,invoiceRows);
+  const g=deudaDomain.config(input.fondo_garantia,input.porcentaje_fondo_garantia);
+  const active=input.hitos.filter(row=>!row.eliminar),parent=deudaDomain.parents(active);
+  const settings=new Map();
+  for(const h of active){
+    if(parent.has(h))continue;
+    const old=previousById.get(h.id_fuente_cor);
+    const oldFund=old?deudaDomain.fund(old,oldGeneral):deudaDomain.config(false,0);
+    const override=h.fondo_garantia_individual===1;
+    if(override&&h.fondo_garantia===1&&(h.porcentaje_fondo_garantia===null||h.porcentaje_fondo_garantia<=0))throw badRequest('Captura el porcentaje del Fondo de Garantia individual.');
+    const cfg=override?deudaDomain.config(h.fondo_garantia,h.porcentaje_fondo_garantia):g;
+    if(cfg.porcentaje>0.10||cfg.porcentaje<0)throw httpError(422,'El Fondo de Garantia supera el tope de 10%. Requiere autorizacion.');
+    const invoiceList=oldIndex.grouped.get(String(h.id_fuente_cor))||[];
+    let deuda=h.deuda;
+    if(oldFund.activo&&!cfg.activo)deuda=1;
+    if(deuda===1&&!invoiceList.length&&!h.fecha_promesa_pago)throw badRequest('La deuda sin factura vigente requiere fecha de promesa de pago.');
+    settings.set(h,{deuda,fecha_promesa_pago:h.fecha_promesa_pago,fondo_garantia:cfg.activo?1:0,porcentaje_fondo_garantia:cfg.porcentaje,
+      fondo_garantia_general:g.activo?1:0,porcentaje_fondo_garantia_general:g.porcentaje,fondo_garantia_individual:override?1:0});
+  }
+  for(const h of active){h.seccion_d_record=settings.get(parent.get(h)||h);}
+}
+async function activarDeudaFactura_cor(connection,ppns,id,cache){
+  if(!cache.has(ppns))cache.set(ppns,await repository.listFuenteEstadoCuenta_cor(connection,ppns,true));
+  const rows=cache.get(ppns),row=rows.find(x=>Number(x.id_fuente_cor)===Number(id));
+  if(!row)return;
+  const root=deudaDomain.parents(rows).get(row)||row;
+  await repository.updateFuenteEstadoCuenta_cor(connection,Number(root.id_fuente_cor),ppns,{deuda:1});
 }
 
 function fuenteMutationRecord_cor(input, hito) {
@@ -2329,6 +2410,7 @@ function fuenteMutationRecord_cor(input, hito) {
     activo: 1
   };
   if (input.iva_general_pct_present === true) record.iva_general_pct = input.iva_general_pct;
+  if(hito.seccion_d_record) Object.assign(record,hito.seccion_d_record);
   return record;
 }
 
@@ -2372,6 +2454,7 @@ async function crearEstadoCuenta_cor(payload, informationAccess, actorUserIdValu
       if (!projectRows.length) throw httpError(404, 'No fue posible resolver los datos del PPNS en Instalaciones.');
       if (input.equipos.length) await validateEstadoCuentaEquipos_cor(connection, input);
 
+      await configurarHitosD_cor(connection,input,false);
       for (const hito of input.hitos) {
         if (hito.eliminar) continue;
         await repository.insertRecord_cor(connection, repository.TABLES_COR.fuente, {
@@ -2454,6 +2537,7 @@ async function actualizarEstadoCuenta_cor(ppnsValue, payload, informationAccess,
       const validPartidaIds = new Set(lockedPartidas.map((row) => Number(row.id_partida_cor)).filter(Number.isInteger));
       if (input.equipos.length) await validateEstadoCuentaEquipos_cor(connection, input);
 
+      await configurarHitosD_cor(connection,input,true);
       let hitosActualizados = 0;
       let hitosCreados = 0;
       let hitosDesactivados = 0;
@@ -2624,6 +2708,7 @@ async function crearFacturaEstadoCuenta_cor(ppnsValue, payload, informationAcces
         updated_by: actorUserId
       };
       const result = await repository.insertRecord_cor(connection, repository.TABLES_COR.facturas, record);
+      if(input.tipo_concepto==='HITO'&&await seccionDMode_cor(connection)) await activarDeudaFactura_cor(connection,ppns,input.id_concepto,new Map());
       const idFacturaCor = Number(result.insertId);
       if (!Number.isInteger(idFacturaCor) || idFacturaCor <= 0) throw new Error('No fue posible obtener el identificador de la Factura creada.');
       await connection.commit();

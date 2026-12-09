@@ -32,6 +32,7 @@
     fondoGarantia:false,
     porcentajeFondoGarantia:'0',
     fondoGarantiaMixed:false,
+    seccionD:false,
     loading:false,
     saving:false,
     requestSequence:0,
@@ -112,7 +113,7 @@
       orden_hito:'',condicion:'',porcentaje:'',anio_proyecto:'',moneda:'',
       subtotal:'',iva:'',total:'',factura:'',
       fecha_vencimiento:'',dias_vencimiento:'',estimado_pago:'',
-      fecha_programada:'',fecha_notificada:''
+      fecha_programada:'',fecha_notificada:'',deuda:false,fecha_promesa_pago:'',fondo_individual:false,fondo_activo:false,fondo_pct:'',tiene_factura_vigente:false,id_hito_principal:null
     };
   }
 
@@ -216,6 +217,10 @@
       iva:row&&row.iva!==null&&row.iva!==undefined?String(row.iva):'',
       total:row&&row.total!==null&&row.total!==undefined?String(row.total):'',
       factura:String(row&&row.factura||''),
+      deuda:Boolean(row&&row.deuda),fecha_promesa_pago:String(row&&row.fecha_promesa_pago||''),
+      fondo_individual:Boolean(row&&row.fondo_garantia_individual),fondo_activo:Boolean(row&&row.fondo_garantia),
+      fondo_pct:percentDisplay_cor(row&&row.porcentaje_fondo_garantia),tiene_factura_vigente:Boolean(row&&row.tiene_factura_vigente),
+      id_hito_principal:Number(row&&row.id_hito_principal)||null,
       fecha_vencimiento:String(row&&row.fecha_vencimiento||''),
       dias_vencimiento:row&&row.dias_vencimiento!==null&&row.dias_vencimiento!==undefined?String(row.dias_vencimiento):'',
       estimado_pago:String(row&&row.estimado_pago||''),
@@ -227,6 +232,7 @@
   function resetState_cor(mode,ppns){
     stopEquipmentAlignmentPolling_cor();
     state.mode=mode==='edit'?'edit':'create';
+    state.seccionD=false;
     state.ppns=String(ppns||'').trim();
     state.proyectos=[];
     state.proyecto=null;
@@ -462,7 +468,7 @@
                 <option value="0.16"${state.ivaGeneralPct==='0.16'?' selected':''}>16%</option>
               </select></label>
               <label class="ccor-ec-form-fondo-general"><span>Fondo de Garantía</span><span class="ccor-ec-form-fondo-general-control"><input id="ccor-ec-form-fondo-garantia" type="checkbox"${state.fondoGarantia?' checked':''}><b id="ccor-ec-form-fondo-estado">${state.fondoGarantia?'Activado':'Desactivado'}</b></span></label>
-              <label class="ccor-ec-form-fondo-porcentaje"><span>% Fondo de Garantía</span><input id="ccor-ec-form-porcentaje-fondo-garantia" type="number" min="0" max="10" step="0.01" value="${escapeHtml_cor(state.fondoGarantia?state.porcentajeFondoGarantia:'0')}"${state.fondoGarantia?'':' disabled'}><small>Aplica por igual a todos los hitos activos.</small></label>
+              <label class="ccor-ec-form-fondo-porcentaje"><span>% Fondo de Garantía</span><input id="ccor-ec-form-porcentaje-fondo-garantia" type="number" min="0" max="10" step="0.01" value="${escapeHtml_cor(state.fondoGarantia?state.porcentajeFondoGarantia:'0')}"${state.fondoGarantia?'':' disabled'}><small>${state.seccionD?'Valor general heredado; admite excepciones por hito.':'Aplica por igual a todos los hitos activos.'}</small></label>
               <label><span>Equipos relacionados</span><input id="ccor-ec-form-equipos-total" value="${escapeHtml_cor(state.equipos.filter(row=>row.incluir!==false).length)}" readonly></label>
               <label><span>Hitos activos</span><input id="ccor-ec-form-hitos-total" value="${escapeHtml_cor(state.hitos.length)}" readonly></label>
             </div>
@@ -525,7 +531,7 @@
             <table class="ccor-ec-table ccor-ec-form-hitos-table">
               <thead><tr>
                 <th>#</th><th>Hito / Condición</th><th>%</th><th>Año</th><th>Moneda</th><th>Subtotal</th><th>IVA</th><th>Total</th>
-                <th>Factura</th><th>Fecha venc.</th><th>Días venc.</th><th>Estimado pago</th><th>Fecha programada</th><th>Fecha notificada</th><th>Base General</th><th>Acciones</th>
+                <th>Factura</th>${state.seccionD?'<th>Deuda / Promesa</th><th>Fondo de Garantía</th>':''}<th>Fecha venc.</th><th>Días venc.</th><th>Estimado pago</th><th>Fecha programada</th><th>Fecha notificada</th><th>Base General</th><th>Acciones</th>
               </tr></thead>
               <tbody id="ccor-ec-form-hitos-body"></tbody>
             </table>
@@ -788,11 +794,35 @@
     return `<input type="${type}" data-hito-field="${field}" value="${escapeHtml_cor(value===null||value===undefined?'':value)}" ${extra||''}>`;
   }
 
+  function hitoPadreD_cor(row){
+    const key=v=>String(v??'').trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s+/g,' ');
+    const name=key(row.condicion),moneda=key(row.moneda);
+    if(!moneda||!/^PARCIAL\s+/.test(name)||(number_cor(row.porcentaje)??0)!==0)return null;
+    const n=name.replace(/^PARCIAL\s+/,''),nd=n.replace(/^DE\s+/,'');
+    for(const candidate of new Set([n,nd,n.replace(/\s+(?:\d+|\(\d+\))$/,''),nd.replace(/\s+(?:\d+|\(\d+\))$/,'')])){
+      const found=state.hitos.filter(x=>x!==row&&key(x.moneda)===moneda&&key(x.condicion)===candidate&&!/^PARCIAL(?:\s|$)/.test(key(x.condicion)));
+      if(found.length)return found.length===1&&number_cor(found[0].total)>0?found[0]:null;
+    }return null;
+  }
+  function fondoActivoD_cor(row){return row.fondo_individual?row.fondo_activo:state.fondoGarantia;}
+  function fondoPctD_cor(row){return row.fondo_individual?row.fondo_pct:state.porcentajeFondoGarantia;}
+  function renderDControls_cor(row,index){
+    if(!state.seccionD)return '';
+    const parent=hitoPadreD_cor(row);
+    if(parent)return '<td colspan="2"><small>Hereda de '+escapeHtml_cor(parent.condicion)+'</small></td>';
+    const active=fondoActivoD_cor(row);
+    return '<td><label><input type="checkbox" data-d-field="deuda"'+(row.deuda?' checked':'')+'> Deuda</label>'+
+      (row.deuda&&!row.tiene_factura_vigente?'<label>Promesa de pago <input type="date" data-d-field="fecha_promesa_pago" value="'+escapeHtml_cor(row.fecha_promesa_pago)+'" required></label>':'')+
+      '</td><td><label><input type="checkbox" data-d-field="fondo_activo"'+(active?' checked':'')+'> Fondo de Garantía</label>'+
+      (active?'<label>% <input type="number" min="0.01" max="10" step="0.01" data-d-field="fondo_pct" value="'+escapeHtml_cor(fondoPctD_cor(row))+'" required></label>':'')+
+      '<small>'+ (row.fondo_individual?'Individual':'General')+'</small>'+
+      (row.fondo_individual?'<button type="button" data-d-heredar>Heredar general</button>':'')+'</td>';
+  }
   function renderHitos_cor(){
     const body=document.getElementById('ccor-ec-form-hitos-body');
     if(!body) return;
     if(!state.hitos.length){
-      body.innerHTML='<tr><td colspan="16" class="ccor-ec-table-empty">Sin hitos de cobranza. Agrega los que correspondan.</td></tr>';
+      body.innerHTML='<tr><td colspan="'+(state.seccionD?18:16)+'" class="ccor-ec-table-empty">Sin hitos de cobranza. Agrega los que correspondan.</td></tr>';
       return;
     }
     recalculateAllHitos_cor();
@@ -807,6 +837,7 @@
         <td>${hitoInput_cor('number','iva',row.iva,'step="0.01" readonly tabindex="-1"')}</td>
         <td>${hitoInput_cor('number','total',row.total,'step="0.01" readonly tabindex="-1"')}</td>
         <td>${hitoInput_cor('text','factura',row.factura,'maxlength="150" readonly tabindex="-1" placeholder="Se llenará desde Facturas relacionadas"')}</td>
+        ${renderDControls_cor(row,index)}
         <td>${hitoInput_cor('date','fecha_vencimiento',row.fecha_vencimiento,'')}</td>
         <td>${hitoInput_cor('number','dias_vencimiento',row.dias_vencimiento,'step="1"')}</td>
         <td>${hitoInput_cor('text','estimado_pago',row.estimado_pago,'maxlength="100"')}</td>
@@ -900,6 +931,7 @@
       const path=ppns?API_CREATE_CATALOG+'?ppns='+encodeURIComponent(ppns):API_CREATE_CATALOG;
       const response=await apiGet_cor(path);
       if(sequence!==state.requestSequence||!isActive_cor()) return false;
+      state.seccionD=response?.seccion_d===true;
       state.proyectos=Array.isArray(response&&response.proyectos)?response.proyectos:state.proyectos;
       if(ppns){
         const selection=response&&response.seleccion?response.seleccion:null;
@@ -939,7 +971,8 @@
       state.alignmentLastCheck=new Date();
       state.alignmentError='';
       const rawHitos=Array.isArray(response&&response.hitos)?response.hitos:[];
-      applyFondoGarantiaFromRows_cor(rawHitos);
+      state.seccionD=response?.seccion_d===true;
+      if(state.seccionD&&response.fondo_general){state.fondoGarantia=Boolean(response.fondo_general.activo);state.porcentajeFondoGarantia=percentDisplay_cor(response.fondo_general.porcentaje)||'0';state.fondoGarantiaMixed=false;}else applyFondoGarantiaFromRows_cor(rawHitos);
       state.hitos=rawHitos.map(normalizeHitoFromApi_cor);
       state.deletedHitos=[];
       state.partidas=Array.isArray(response&&response.partidas)?response.partidas.map(normalizePartidaFromApi_cor):[];
@@ -1018,6 +1051,7 @@
     recalculateAllHitos_cor();
     const hitos=state.hitos.map((row,index)=>({
       id_fuente_cor:row.id_fuente_cor||null,
+      ...(state.seccionD?{deuda:Boolean(row.deuda),fecha_promesa_pago:row.fecha_promesa_pago||null,fondo_garantia_individual:Boolean(row.fondo_individual),fondo_garantia:fondoActivoD_cor(row),porcentaje_fondo_garantia:fondoActivoD_cor(row)?nullableNumber_cor(fondoPctD_cor(row))/100:0}:{}),
       orden_hito:String(row.orden_hito??'').trim()===''?null:Number(row.orden_hito),
       condicion:String(row.condicion||'').trim()||null,
       porcentaje:String(row.porcentaje??'').trim()===''?null:Number(row.porcentaje)/100,
@@ -1048,6 +1082,7 @@
 
     return {
       ppns,proyecto,cliente,contractual,
+      ...(state.seccionD?{seccion_d:true}:{}),
       fondo_garantia:fondoGarantia,
       porcentaje_fondo_garantia:porcentajeFondoGarantia,
       iva_general_pct:ivaGeneralPct,
@@ -1057,6 +1092,7 @@
 
   function validatePayload_cor(payload){
     if(!payload.ppns) return 'Selecciona un PPNS.';
+    if(state.seccionD){for(const row of state.hitos){if(hitoPadreD_cor(row))continue;if(row.deuda&&!row.tiene_factura_vigente&&!row.fecha_promesa_pago)return 'Captura la fecha de promesa de pago del hito '+row.condicion+'.';if(row.fondo_individual&&row.fondo_activo&&(!(Number(row.fondo_pct)>0)||Number(row.fondo_pct)>10))return 'Captura un porcentaje de Fondo de Garantía individual entre 0 y 10%.';}}
     const fondoError=validateFondoGarantiaGeneral_cor();
     if(fondoError) return fondoError;
     if(state.ivaGeneralMixed) return 'Selecciona un IVA general de 0%, 8% o 16% para unificar los datos existentes.';
@@ -1168,6 +1204,7 @@
     state.boundRoot=state.root;
 
     state.root.addEventListener('click',event=>{
+      if(event.target.closest('[data-d-heredar]')){const tr=event.target.closest('[data-hito-index]');const row=state.hitos[Number(tr?.dataset.hitoIndex)];if(row){const old=fondoActivoD_cor(row);row.fondo_individual=false;if(old&&!fondoActivoD_cor(row))row.deuda=true;renderHitos_cor();}return;}
       if(event.target.closest('[data-ccor-form-cancel]')){cancel_cor();return;}
       if(event.target.closest('#ccor-ec-form-save')){save_cor();return;}
       if(event.target.closest('#ccor-ec-form-manual-apply')){applyManualEquipmentRelation_cor();return;}
@@ -1208,6 +1245,7 @@
     });
 
     state.root.addEventListener('change',event=>{
+      if(event.target.matches('[data-d-field]')){const input=event.target;const row=state.hitos[Number(input.closest('[data-hito-index]')?.dataset.hitoIndex)];if(!row)return;const field=input.dataset.dField;if(field==='deuda')row.deuda=input.checked;else if(field==='fondo_activo'){const old=fondoActivoD_cor(row);row.fondo_individual=true;row.fondo_activo=input.checked;row.fondo_pct=input.checked?'':'0';if(old&&!input.checked)row.deuda=true;}else if(field==='fondo_pct'){row.fondo_individual=true;row.fondo_activo=true;row.fondo_pct=input.value;}else row.fecha_promesa_pago=input.value;renderHitos_cor();return;}
       if(event.target.id==='ccor-ec-form-iva-general'){
         state.ivaGeneralPct=String(event.target.value||'');
         state.ivaGeneralMixed=false;
@@ -1229,10 +1267,12 @@
         return;
       }
       if(event.target.id==='ccor-ec-form-fondo-garantia'){
+        if(state.seccionD&&!event.target.checked&&state.fondoGarantia)state.hitos.forEach(row=>{if(!row.fondo_individual&&!hitoPadreD_cor(row))row.deuda=true;});
         state.fondoGarantia=Boolean(event.target.checked);
         state.fondoGarantiaMixed=false;
         if(!state.fondoGarantia) state.porcentajeFondoGarantia='0';
         syncFondoGarantiaControls_cor();
+        if(state.seccionD)renderHitos_cor();
         const error=validateFondoGarantiaGeneral_cor();
         setStatus_cor(error,error?'error':'');
         return;
@@ -1240,6 +1280,7 @@
       if(event.target.id==='ccor-ec-form-porcentaje-fondo-garantia'){
         state.porcentajeFondoGarantia=event.target.value;
         syncFondoGarantiaControls_cor();
+        if(state.seccionD)renderHitos_cor();
         const error=validateFondoGarantiaGeneral_cor();
         setStatus_cor(error,error?'error':'');
         return;

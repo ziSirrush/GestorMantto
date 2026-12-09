@@ -35,6 +35,7 @@ function today_cor(now=new Date()){
   return parts.year+'-'+parts.month+'-'+parts.day;
 }
 function daysOverdue_cor(row,cut){
+  if(row?.seccion_d===true){const due=stamp_cor(row.fecha_deuda);return due===null?null:(cut-due)/DAY_MS_COR;}
   const base=stamp_cor(row?.fecha_vencimiento);
   const raw=row?.condiciones_pago_dias;
   if(base===null||raw==null||raw===''||!Number.isSafeInteger(Number(raw))) return null;
@@ -86,7 +87,7 @@ function buildDashboard_cor({projects,rowsByProject,moneda,fechaCorte,rankLimit=
     const projectCurrencies=new Set();
     for(const row of rows){
       // El saldo contabilizado del ultimo parcial es el unico saldo del grupo.
-      const amount=cents_cor(row.pendiente_contabilizado??row.pendiente_calculado);
+      const amount=cents_cor(row.seccion_d===true?row.adeudo_contabilizado:(row.pendiente_contabilizado??row.pendiente_calculado));
       const parent=row.id_hito_principal!=null?byId.get(String(row.id_hito_principal)):null;
       const hito=parent||row;
       const currency=key_cor(hito.moneda);
@@ -103,7 +104,7 @@ function buildDashboard_cor({projects,rowsByProject,moneda,fechaCorte,rankLimit=
       projectCurrencies.add(currency);q.hitos_con_saldo++;
       summary.total=add_cor(summary.total,amount);
       // El plazo y nombre pertenecen al hito principal, no al ultimo pago.
-      const overdue=daysOverdue_cor(hito,cut);
+      const overdue=daysOverdue_cor(row.seccion_d===true?row:hito,cut);
       if(overdue===null){
         summary.sin_fecha=add_cor(summary.sin_fecha,amount);q.hitos_sin_fecha++;
       }else if(overdue<=0)summary.corriente=add_cor(summary.corriente,amount);

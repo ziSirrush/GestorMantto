@@ -430,6 +430,7 @@
       if(payment === null) payment = 0;
       payment = roundFrontendAmount_cor(payment);
 
+      if(row?.seccion_d===true)return {...row,estimado_pago:row.fecha_deuda,dias_vencimiento:row.dias_deuda,estatus_vencimiento:row.estado_deuda};
       const estimated = estimatedPaymentDate_cor(row);
       const days = estimated
         ? daysOverdue_cor(estimated,nowValue)
@@ -613,7 +614,7 @@
   }
 
   function renderPaymentValue_cor(row){
-    const amount = number_cor(row && row.pago_contabilizado);
+    const amount = number_cor(row?.seccion_d===true?row.pago_cobranza:row && row.pago_contabilizado);
     return amount && amount > 0 ? formatAmount_cor(amount) : '—';
   }
 
@@ -652,7 +653,7 @@
       return escapeHtml_cor('Aplicado a ' + text_cor(row.aplicado_a_condicion));
     }
 
-    const value=formatAmount_cor(row && row.pendiente_calculado);
+    const value=formatAmount_cor(row?.seccion_d===true?row.saldo_por_cobrar:row && row.pendiente_calculado);
     const breakdown=Array.isArray(row&&row.desglose_pagos)?row.desglose_pagos:[];
     if(row&&row.pago_desglose_principal&&breakdown.length){
       return `<button class="ccor-ec-total-button ccor-ec-payment-breakdown-button" type="button"
@@ -701,19 +702,19 @@
 
         <td class="ccor-ec-num">
           ${escapeHtml_cor(
-            formatAmount_cor(row.es_parcial_integrado===true ? null : row.subtotal)
+            formatAmount_cor(row.es_parcial_integrado===true ? null : (row.seccion_d===true?row.subtotal_cobranza:row.subtotal))
           )}
         </td>
 
         <td class="ccor-ec-num">
           ${escapeHtml_cor(
-            formatAmount_cor(row.es_parcial_integrado===true ? null : row.iva)
+            formatAmount_cor(row.es_parcial_integrado===true ? null : (row.seccion_d===true?row.iva_cobranza:row.iva))
           )}
         </td>
 
         <td class="ccor-ec-num">
           <b>${escapeHtml_cor(
-            formatAmount_cor(row.es_parcial_integrado===true ? null : row.total)
+            formatAmount_cor(row.es_parcial_integrado===true ? null : (row.seccion_d===true?row.total_cobranza:row.total))
           )}</b>
         </td>
 
@@ -1055,7 +1056,7 @@
       }).join('')+`
       <div class="is-total">
         <span>Por cobrar</span>
-        <b>${escapeHtml_cor(formatMoney_cor(row.saldo_final_hito ?? row.pendiente_calculado,currency))}</b>
+        <b>${escapeHtml_cor(formatMoney_cor(row.seccion_d===true?row.saldo_por_cobrar_final:(row.saldo_final_hito ?? row.pendiente_calculado),currency))}</b>
       </div>`;
 
     popover.hidden=false;
@@ -1507,7 +1508,7 @@
       applyFuenteRules_cor(detail);
 
     const summaryItems =
-      buildFrontendSummary_cor(movements);
+      detail.seccion_d===true ? getSummaryItems_cor(detail) : buildFrontendSummary_cor(movements);
 
     const supplyRows =
       movements.filter(
