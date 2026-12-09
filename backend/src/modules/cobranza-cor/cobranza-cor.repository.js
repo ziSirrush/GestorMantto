@@ -99,16 +99,12 @@ async function getConnection_cor() {
 // Contrato SQL de la migracion de Edo. de Cta. No requiere variable de Azure.
 // estatus_pago, moneda y origen_registro se hacen NOT NULL exclusivamente
 // al terminar el backfill y la validacion de saldos historicos.
-async function pagosManualesSchemaReady_cor(connection) {
+function pagosManualesColumnsReady_cor(rows) {
   const required = [
     'id_rel_pago', 'id_factura_cor', 'id_pago_cor', 'importe_aplicado',
     'fecha_pago', 'estatus_pago', 'moneda', 'tipo_cambio', 'importe_mxn',
     'id_rel_pago_origen', 'origen_registro', 'created_by', 'updated_by'
   ];
-  const [rows] = await connection.query(
-    'SELECT COLUMN_NAME AS column_name, IS_NULLABLE AS is_nullable, COLUMN_TYPE AS column_type FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',
-    ['cobranza_rel_pagos']
-  );
   const columns = new Map(rows.map(row => [String(row.column_name).toLowerCase(), row]));
   return required.every(name => columns.has(name))
     && ['id_pago_cor', 'id_rel_pago_origen', 'tipo_cambio', 'importe_mxn'].every(name => columns.get(name).is_nullable === 'YES')
@@ -116,11 +112,38 @@ async function pagosManualesSchemaReady_cor(connection) {
     && /^decimal\(18,2\)$/i.test(String(columns.get('importe_aplicado').column_type));
 }
 
-async function seccionDSchemaReady_cor(connection) {
+function seccionDColumnsReady_cor(rows) {
   const required=['deuda','fecha_promesa_pago','fondo_garantia_general','porcentaje_fondo_garantia_general','fondo_garantia_individual'];
-  const [rows]=await connection.query('SELECT COLUMN_NAME AS column_name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?',[TABLES_COR.fuente]);
   const found=new Set(rows.map(row=>String(row.column_name).toLowerCase()));
   return required.every(name=>found.has(name));
+}
+
+async function pagosManualesSchemaReady_cor(connection) {
+  const [rows] = await connection.query(
+    'SELECT COLUMN_NAME AS column_name, IS_NULLABLE AS is_nullable, COLUMN_TYPE AS column_type FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',
+    ['cobranza_rel_pagos']
+  );
+  return pagosManualesColumnsReady_cor(rows);
+}
+
+async function seccionDSchemaReady_cor(connection) {
+  const [rows]=await connection.query('SELECT COLUMN_NAME AS column_name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?',[TABLES_COR.fuente]);
+  return seccionDColumnsReady_cor(rows);
+}
+
+// Una sola consulta por lectura de estados de cuenta, incluso con dos migraciones.
+async function estadoCuentaSchemaModes_cor(connection) {
+  const [rows]=await connection.query(
+    'SELECT TABLE_NAME AS table_name, COLUMN_NAME AS column_name, IS_NULLABLE AS is_nullable, COLUMN_TYPE AS column_type FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN (?, ?)',
+    ['cobranza_rel_pagos', TABLES_COR.fuente]
+  );
+  const pagos=[],fuente=[];
+  for(const row of rows){
+    const table=String(row.table_name||'').toLowerCase();
+    if(table==='cobranza_rel_pagos')pagos.push(row);
+    else if(table===TABLES_COR.fuente)fuente.push(row);
+  }
+  return {manual:pagosManualesColumnsReady_cor(pagos),seccionD:seccionDColumnsReady_cor(fuente)};
 }
 
 async function insertRecord_cor(connection, tableName, record) {
@@ -1105,6 +1128,7 @@ module.exports = {
   getConnection_cor,
   pagosManualesSchemaReady_cor,
   seccionDSchemaReady_cor,
+  estadoCuentaSchemaModes_cor,
   insertRecord_cor,
   updateAditiva_cor,
   canAccessPpns_cor,

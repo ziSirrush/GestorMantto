@@ -172,7 +172,7 @@ test('encabezados numericos coinciden con celdas y se actualiza cache de ambos r
   for(const column of [6,7,8]) assert.ok(cssSource.includes('.ccor-ec-facturas-table thead th:nth-child('+column+')'));
   assert.match(cssSource,/\.ccor-ec-pagos-manuales-table thead th:nth-child\(2\)\{text-align:right\}/);
   assert.match(loaderSource,/cobranza-cor-estados-cuenta\.css\?v=20261001-cobranza-pagos-detalle-v001-manuales-v002/);
-  assert.match(loaderSource,/cobranza-cor-estados-cuenta\.js\?v=20261118-ds-f1-v001-manuales-v006/);
+  assert.match(loaderSource,/cobranza-cor-estados-cuenta\.js\?v=20261209-seccion-d-v002/);
 });
 
 

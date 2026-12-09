@@ -1022,6 +1022,12 @@
       .forEach(button=>button.setAttribute('aria-expanded','false'));
   }
 
+  function formatSaldoFinalHito_cor(row,currency){
+    return row.seccion_d===true
+      ? formatMoney_cor(row.saldo_por_cobrar_final,currency)
+      : formatMoney_cor(row.saldo_final_hito ?? row.pendiente_calculado,currency);
+  }
+
   function togglePaymentBreakdownPopover_cor(button){
     const popover=document.getElementById('ccor-ec-payment-popover');
     if(!popover||!button) return;
@@ -1056,7 +1062,7 @@
       }).join('')+`
       <div class="is-total">
         <span>Por cobrar</span>
-        <b>${escapeHtml_cor(formatMoney_cor(row.seccion_d===true?row.saldo_por_cobrar_final:(row.saldo_final_hito ?? row.pendiente_calculado),currency))}</b>
+        <b>${escapeHtml_cor(formatSaldoFinalHito_cor(row,currency))}</b>
       </div>`;
 
     popover.hidden=false;

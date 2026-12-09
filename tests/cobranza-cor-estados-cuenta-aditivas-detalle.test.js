@@ -23,10 +23,10 @@ test('Aditivas del detalle se consultan en su tabla con el PPNS del registro FUE
       if (/FROM information_schema\.COLUMNS/i.test(sql)) {
         // Esquema previo al corte de Aiven: la API conserva los saldos existentes.
         return [[
-          { column_name: 'id_rel_pago', is_nullable: 'NO', column_type: 'bigint unsigned' },
-          { column_name: 'id_factura_cor', is_nullable: 'NO', column_type: 'bigint unsigned' },
-          { column_name: 'id_pago_cor', is_nullable: 'NO', column_type: 'bigint unsigned' },
-          { column_name: 'importe_aplicado', is_nullable: 'NO', column_type: 'decimal(18,2)' }
+          { table_name: 'cobranza_rel_pagos', column_name: 'id_rel_pago', is_nullable: 'NO', column_type: 'bigint unsigned' },
+          { table_name: 'cobranza_rel_pagos', column_name: 'id_factura_cor', is_nullable: 'NO', column_type: 'bigint unsigned' },
+          { table_name: 'cobranza_rel_pagos', column_name: 'id_pago_cor', is_nullable: 'NO', column_type: 'bigint unsigned' },
+          { table_name: 'cobranza_rel_pagos', column_name: 'importe_aplicado', is_nullable: 'NO', column_type: 'decimal(18,2)' }
         ]];
       }
       assert.match(sql, /FROM cobranza_aditivas_cor a/);
@@ -64,12 +64,14 @@ test('Aditivas del detalle se consultan en su tabla con el PPNS del registro FUE
   assert.equal(detail.facturacion_catalogo.aditivas[0].id_concepto, 7);
   assert.equal(detail.pagos_manuales.habilitado, true);
   assert.equal(detail.pagos_manuales.estructura_lista, false);
+  assert.equal(detail.seccion_d, false);
   assert.equal(detail.pagos_manuales.puede_editar, false);
   assert.equal(detail.pagos_manuales.movimientos.length, 0);
   assert.equal(queries.length, 2);
   const schemaQueries = queries.filter(query => /FROM information_schema\.COLUMNS/i.test(query.sql));
   assert.equal(schemaQueries.length, 1);
-  assert.deepEqual(Array.from(schemaQueries[0].params), ['cobranza_rel_pagos']);
+  assert.deepEqual(Array.from(schemaQueries[0].params), ['cobranza_rel_pagos','cobranza_fuente_cor']);
+  assert.match(schemaQueries[0].sql, /TABLE_NAME IN \(\?, \?\)/);
   const aditivaQueries = queries.filter(query => /FROM cobranza_aditivas_cor a/.test(query.sql));
   assert.equal(aditivaQueries.length, 1);
   const aditivaQuery = aditivaQueries[0];

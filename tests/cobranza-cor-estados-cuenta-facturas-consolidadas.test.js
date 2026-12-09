@@ -255,11 +255,20 @@ test('la tabla Facturas muestra Total interactivo, Pagado, Diferencia y Estatus 
   const frontendSource = read('modules/cobranza-cor/cobranza-cor-estados-cuenta.js');
   assert.match(frontendSource, /<span>Por cobrar<\/span>/);
   assert.match(frontendSource, /formatMoney_cor\(row\.saldo_final_hito \?\? row\.pendiente_calculado,currency\)/);
+  assert.match(frontendSource, /formatMoney_cor\(row\.saldo_por_cobrar_final,currency\)/);
+  const start=frontendSource.indexOf('  function formatSaldoFinalHito_cor(');
+  const end=frontendSource.indexOf('\n  }',start);
+  assert.ok(start>=0&&end>start);
+  const format=new Function('formatMoney_cor',frontendSource.slice(start,end+4)+'\nreturn formatSaldoFinalHito_cor;')((amount,currency)=>[amount,currency]);
+  assert.deepEqual(format({saldo_final_hito:34160.5,pendiente_calculado:64751.22},'USD'),[34160.5,'USD']);
+  assert.deepEqual(format({pendiente_calculado:64751.22},'USD'),[64751.22,'USD']);
+  assert.deepEqual(format({seccion_d:true,saldo_por_cobrar_final:0,saldo_final_hito:25},'USD'),[0,'USD']);
+  assert.deepEqual(format({seccion_d:true,saldo_por_cobrar_final:75,saldo_final_hito:100},'USD'),[75,'USD']);
   assert.match(frontendSource, /const backendPending = number_cor/);
   assert.match(frontendSource, /backendPending !== null/);
 
   const loaderSource = read('core/module-loader.js');
-  assert.match(loaderSource, /cobranza-cor-estados-cuenta\.js\?v=20261118-ds-f1-v001/);
+  assert.match(loaderSource, /cobranza-cor-estados-cuenta\.js\?v=20261209-seccion-d-v002/);
 
   const workerSource = read('service-worker.js');
   assert.ok(workerSource.includes('function isLazyModuleAsset_gnral(url)'));

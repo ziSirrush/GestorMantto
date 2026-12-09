@@ -14,6 +14,12 @@ async function manualMode_cor(connection) {
     && await repository.pagosManualesSchemaReady_cor(connection);
 }
 
+async function estadoCuentaModes_cor(connection) {
+  if(typeof repository.estadoCuentaSchemaModes_cor==='function')return repository.estadoCuentaSchemaModes_cor(connection);
+  // Compatibilidad con repositorios anteriores y adaptadores de prueba.
+  return {manual:await manualMode_cor(connection),seccionD:await seccionDMode_cor(connection)};
+}
+
 const ROUTES_COR = Object.freeze({
   carga_fuente: '/api/cobranza-cor/carga/fuente',
   carga_aditivas: '/api/cobranza-cor/carga/aditivas',
@@ -1777,8 +1783,7 @@ async function dashboard_cor(query = {}, informationAccess) {
   const connection = await repository.getConnection_cor();
   let readTransaction = false;
   try {
-    const manual = await manualMode_cor(connection);
-    const seccionD = await seccionDMode_cor(connection);
+    const {manual,seccionD}=await estadoCuentaModes_cor(connection);
     const manualIntegration = manual ? require('./cobranza-cor-pagos-manuales.integration') : null;
     await connection.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
     await connection.query('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY');
@@ -1869,8 +1874,7 @@ async function detalleEstadoCuenta_cor(ppnsValue, informationAccess) {
   const connection = await repository.getConnection_cor();
   let readTransaction = false;
   try {
-    const manual = await manualMode_cor(connection);
-    const seccionD = await seccionDMode_cor(connection);
+    const {manual,seccionD}=await estadoCuentaModes_cor(connection);
     const manualIntegration = manual ? require('./cobranza-cor-pagos-manuales.integration') : null;
     if (manual) {
       await connection.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
@@ -2050,8 +2054,7 @@ async function formularioEstadoCuenta_cor(ppnsValue, informationAccess) {
     const row = await repository.getEstadoCuentaByPpns_cor(connection, ppns, visibleUserIds);
     if (!row) throw httpError(404, 'PPNS no encontrado o fuera del alcance autorizado.');
 
-    const manual = await manualMode_cor(connection);
-    const seccionD = await seccionDMode_cor(connection);
+    const {manual,seccionD}=await estadoCuentaModes_cor(connection);
     const [sourceRows, equipmentRows, logOpsRows, relationRows, partidaRows, facturaRows, relacionPagoRows] = await Promise.all([
       repository.listFuenteEstadoCuenta_cor(connection, ppns, seccionD),
       repository.listCrearEstadoCuentaEquipos_cor(connection, ppns),

@@ -30,3 +30,28 @@ test('deteccion SQL no confunde esquema parcial con migracion terminada',async()
   assert.equal(await ready(columns().map(r=>r.column_name==='importe_aplicado'?{...r,column_type:'decimal(18,2) unsigned'}:r)),false);
   assert.equal(await ready(columns()),true);
 });
+
+test('deteccion conjunta conserva independencia de ambas migraciones en una sola consulta',async()=>{
+  const api=fixture();
+  const pagos=columns().map(row=>({...row,table_name:'cobranza_rel_pagos'}));
+  const fuente=['deuda','fecha_promesa_pago','fondo_garantia_general','porcentaje_fondo_garantia_general','fondo_garantia_individual'].map(column_name=>({table_name:'cobranza_fuente_cor',column_name}));
+  async function check(rows,manual,seccionD){
+    let queries=0;
+    const modes=await api.estadoCuentaSchemaModes_cor({query:async(sql,args)=>{
+      queries++;
+      assert.match(sql,/information_schema\.COLUMNS/);
+      assert.match(sql,/TABLE_NAME IN \(\?, \?\)/);
+      assert.deepEqual(Array.from(args),['cobranza_rel_pagos','cobranza_fuente_cor']);
+      return [rows];
+    }});
+    assert.equal(queries,1);
+    assert.equal(modes.manual,manual);
+    assert.equal(modes.seccionD,seccionD);
+  }
+  await check([],false,false);
+  await check(pagos,true,false);
+  await check(fuente,false,true);
+  await check([...pagos,...fuente],true,true);
+  await check([...pagos,...fuente.slice(1)],true,false);
+  await check([...pagos.map(r=>r.column_name==='estatus_pago'?{...r,is_nullable:'YES'}:r),...fuente],false,true);
+});
