@@ -3,10 +3,11 @@
   if(window.ManttoCobranzaCorDashboard)return;
   const ROUTE='cobranza-dashboard',PATH='/api/cobranza-cor/dashboard';
   const keys=['cliente','ppns','supervisor','asesor','moneda'];
-  const ALL_CURRENCIES='TODAS',CURRENCIES=['MXN','USD','EUR'];
+  const ALL_CURRENCIES='TODAS',CURRENCIES=['USD','EUR','MXN'];
+  const emptyRates=()=>({USD:'',EUR:''});
   const currencyOptions=(codes=CURRENCIES)=>[[ALL_CURRENCIES,'Todas'],...CURRENCIES.filter(c=>codes.includes(c)).map(c=>[c,c])];
   const emptyFilters=()=>({cliente:'',ppns:'',supervisor:'',asesor:'',moneda:ALL_CURRENCIES});
-  const state={root:null,seq:0,identity:'',filters:emptyFilters(),snapshot:null,views:new Map(),renderedKey:null,view:null,pending:false,requestDay:'',dayTimer:null};
+  const state={root:null,seq:0,identity:'',filters:emptyFilters(),snapshot:null,views:new Map(),renderedKey:null,view:null,pending:false,requestDay:'',dayTimer:null,fx:emptyRates()};
   const projection=window.ManttoCobranzaCorProyeccion;
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const active=()=>window.ManttoRouter?.getCurrent?.()?.route===ROUTE;
@@ -57,10 +58,17 @@
     const page=state.root.querySelector('.ccor-ds-page');
     page.addEventListener('change',event=>{
       if(!active()||!allowed()||state.identity!==identity())return;
+      const fx=event.target.dataset?.dsFx;
+      if(fx==='USD'||fx==='EUR'){state.fx[fx]=event.target.value;updateGeneral();return;}
       const k=event.target.dataset?.dsFilter;
       if(!keys.includes(k))return;
       state.filters={...state.filters,[k]:event.target.value};
       applyFilters();
+    });
+    page.addEventListener('input',event=>{
+      if(!active()||!allowed()||state.identity!==identity())return;
+      const fx=event.target.dataset?.dsFx;
+      if(fx==='USD'||fx==='EUR'){state.fx[fx]=event.target.value;updateGeneral();}
     });
     page.addEventListener('click',event=>{
       const button=event.target.closest('button');
@@ -130,10 +138,41 @@
     const el=state.root?.querySelector('.ccor-ds-status');
     if(el){el.textContent=text;el.dataset.loading=String(busy);}
   }
+  function generalValues(data){
+    let result;
+    try{result=projection.consolidated(data,state.fx);}catch(error){
+      return '<p role="alert">No se pudo calcular el resumen: '+esc(error.message)+'</p>';
+    }
+    const items=[['Deuda total','total','navy'],['Corriente','corriente','green'],['Vencido','vencido','red'],['Sin fecha','sin_fecha','muted']];
+    return '<div class="ccor-ds-kpis">'+items.map(([label,key,color])=>'<section class="ccor-ec-card ccor-ds-kpi ccor-ds-'+color+'"><span>'+label+'</span><strong>'+esc(result.disponible?money(result.kpis[key],'MXN'):'—')+'</strong></section>').join('')+'</div>'+
+      '<p class="ccor-ds-muted">'+(result.disponible?'Equivalencia en MXN con los tipos capturados; redondeo a centavos por clasificación.':'Captura ambos tipos de cambio positivos (hasta seis decimales) para calcular el total.')+'</p>';
+  }
+  function updateGeneral(){
+    if(!state.view)return;
+    const host=state.root.querySelector('#ccor-ds-general-values');
+    if(host)host.innerHTML=generalValues(state.view);
+  }
+  function renderGeneral(data){
+    return '<section class="ccor-ec-card ccor-ds-card" aria-label="Resumen general"><h2>Resumen General · MXN</h2>'+
+      '<p class="ccor-ds-muted">Deuda de hitos de todas las monedas de los proyectos filtrados, sin fondo de garantía ni aditivas. Los tipos de cambio son de consulta; no se guardan ni alteran la moneda original.</p>'+
+      '<div class="ccor-ds-filters">'+['USD','EUR'].map(c=>'<label for="ccor-ds-fx-'+c+'">Tipo de cambio '+c+' (MXN por '+c+')<input id="ccor-ds-fx-'+c+'" data-ds-fx="'+c+'" type="number" min="0.000001" max="9999999.999999" step="0.000001" inputmode="decimal" value="'+esc(state.fx[c])+'" placeholder="Capturar"></label>').join('')+'</div>'+
+      '<div id="ccor-ds-general-values" aria-live="polite">'+generalValues(data)+'</div></section>';
+  }
+  function renderAditivas(data){
+    const a=data.aditivas;
+    if(!a)return '<section class="ccor-ec-card ccor-ds-card" aria-label="Aditivas"><h2>Aditivas</h2><p>Resumen de aditivas no disponible en esta versión de la API.</p></section>';
+    const rows=CURRENCIES.map(c=>a.monedas.find(b=>b.moneda===c));
+    const value=(v,c)=>v===null?'—':money(v,c);
+    return '<section class="ccor-ec-card ccor-ds-card" aria-label="Aditivas"><h2>Aditivas</h2><p class="ccor-ds-muted">Importes registrados de aditivas activas no canceladas, por moneda original. No se suman a la deuda de hitos.</p>'+
+      '<div class="ccor-ec-table-wrap"><table class="ccor-ec-table ccor-ds-table"><thead><tr><th>Moneda</th><th>Registros</th><th>Total</th><th>Pagado</th><th>Pendiente</th></tr></thead><tbody>'+
+      rows.map(b=>'<tr><td>'+esc(b.moneda)+'</td><td>'+esc(b.registros)+'</td>'+['monto_total','monto_pagado','pendiente_pago'].map(k=>'<td class="ccor-ds-money">'+esc(value(b[k],b.moneda))+'</td>').join('')+'</tr>').join('')+
+      '</tbody></table></div><p class="ccor-ds-muted">'+esc(a.sin_moneda)+' aditivas sin moneda compatible; no se suman. Los importes con información incompleta se muestran como —.</p></section>';
+  }
   function renderView(data){
     state.root.querySelector('.ccor-ds-body').innerHTML=
-      '<section class="ccor-ec-card ccor-ds-note"><strong>Saldos actuales por moneda</strong><span>Saldo contractual de hitos activos, sin aditivas ni conversión monetaria. No se reconstruyen saldos históricos.</span><span>'+data.calidad.sin_moneda+' registros sin moneda identificada. Los importes sin moneda no se suman.</span></section>'+
-      data.desglose_monedas.map(b=>renderCurrency(b,true)).join('');
+      renderGeneral(data)+
+      '<section class="ccor-ec-card ccor-ds-note"><strong>Saldos actuales por moneda</strong><span>Deuda de hitos activos en moneda original. No se reconstruyen saldos históricos.</span><span>'+data.calidad.sin_moneda+' registros sin moneda identificada. Los importes sin moneda no se suman.</span></section>'+
+      CURRENCIES.map(c=>renderCurrency(data.desglose_monedas.find(b=>b.moneda===c),true)).join('')+renderAditivas(data);
   }
   function applyCurrency(){
     // Solo visibilidad: sin nueva proyeccion ni renderizado de KPIs y graficas.
@@ -196,7 +235,7 @@
     const root=document.getElementById('view-placeholder');
     if(!root)return false;
     const user=identity();
-    if(state.identity!==user){dropSnapshot();state.identity=user;}
+    if(state.identity!==user){dropSnapshot();state.identity=user;state.fx=emptyRates();}
     state.root=root;state.filters=emptyFilters();state.renderedKey=null;
     shell();
     if(state.snapshot&&state.requestDay===mexicoDay()){renderFilters(state.snapshot);applyFilters();}
@@ -214,7 +253,7 @@
     state.filters=next;if(state.snapshot)renderFilters(state.snapshot);applyFilters();
   });
   function clear(){
-    stopDayClock();dropSnapshot();state.requestDay='';state.filters=emptyFilters();state.identity='';
+    stopDayClock();dropSnapshot();state.requestDay='';state.filters=emptyFilters();state.identity='';state.fx=emptyRates();
     if(state.root?.querySelector('.ccor-ds-page'))state.root.innerHTML='';
     state.root=null;
   }

@@ -148,12 +148,33 @@ function finishCurrency_cor(bucket,moneda,fechaCorte,rankLimit){
   };
 }
 // Resumen minimo autorizado, nunca facturas, pagos, usuarios o filas crudas.
-function buildDashboardSnapshot_cor({projects,rowsByProject,fechaCorte}){
+// Mantener monedas y calidad separadas: NULL no equivale a cero.
+function aditivasSnapshot_cor(rows){
+  const fields=[['monto_total','sin_total'],['monto_pagado','sin_pagado'],['pendiente_pago','sin_pendiente']];
+  const buckets=new Map(CURRENCIES_COR.map(moneda=>[moneda,{moneda,registros:0,monto_total:0,monto_pagado:0,pendiente_pago:0,sin_total:0,sin_pagado:0,sin_pendiente:0}]));
+  let sin_moneda=0;
+  const count=v=>{const n=Number(v);if(!Number.isSafeInteger(n)||n<0)throw new TypeError('Conteo de aditivas invalido.');return n;};
+  for(const row of rows||[]){
+    const n=count(row.registros),b=buckets.get(key_cor(row.moneda));
+    if(!b){sin_moneda=add_cor(sin_moneda,n);continue;}
+    b.registros=add_cor(b.registros,n);
+    for(const [amount,missing] of fields){
+      const absent=count(row[missing]),value=cents_cor(row[amount]);
+      if(absent>n||(value===null&&absent!==n))throw new TypeError('Agregado de aditivas incompleto.');
+      b[missing]=add_cor(b[missing],absent);
+      b[amount]=add_cor(b[amount],value??0);
+    }
+  }
+  return {sin_moneda,monedas:[...buckets.values()].map(b=>({...b,...Object.fromEntries(fields.map(([amount,missing])=>[amount,b[missing]>0?null:b[amount]/100]))}))};
+}
+
+function buildDashboardSnapshot_cor({projects,rowsByProject,fechaCorte,aditivasByProject=null}){
   const proyectos_resumen=projects.map(project=>{
     const result=buildDashboard_cor({projects:[project],rowsByProject,moneda:ALL_CURRENCIES_COR,fechaCorte,rankLimit:null});
     return {
       ppns:clean_cor(project.ppns),proyecto:clean_cor(project.proyecto),cliente:clean_cor(project.cliente),
       supervisor:clean_cor(project.supervisor),asesor:clean_cor(project.asesor),sin_moneda:result.calidad.sin_moneda,
+      ...(aditivasByProject?{aditivas:aditivasSnapshot_cor(aditivasByProject.get(key_cor(project.ppns))||[])}:{}),
       monedas:result.desglose_monedas.map(b=>({
         moneda:b.moneda,kpis:b.kpis,anejamiento:b.anejamiento,
         calidad:{sin_importe:b.calidad.sin_importe,hitos_con_saldo:b.calidad.hitos_con_saldo,hitos_sin_fecha:b.calidad.hitos_sin_fecha},
@@ -162,6 +183,6 @@ function buildDashboardSnapshot_cor({projects,rowsByProject,fechaCorte}){
       }))
     };
   });
-  return {moneda:ALL_CURRENCIES_COR,fecha_corte:fechaCorte,version_snapshot:1,proyectos_resumen};
+  return {moneda:ALL_CURRENCIES_COR,fecha_corte:fechaCorte,version_snapshot:1,...(aditivasByProject?{aditivas_disponible:true}:{}),proyectos_resumen};
 }
-module.exports={CURRENCIES_COR,ALL_CURRENCIES_COR,CURRENCY_FILTERS_COR,key_cor,today_cor,daysOverdue_cor,filterProjects_cor,catalog_cor,buildDashboard_cor,buildDashboardSnapshot_cor};
+module.exports={CURRENCIES_COR,ALL_CURRENCIES_COR,CURRENCY_FILTERS_COR,key_cor,today_cor,daysOverdue_cor,filterProjects_cor,catalog_cor,buildDashboard_cor,buildDashboardSnapshot_cor,aditivasSnapshot_cor};

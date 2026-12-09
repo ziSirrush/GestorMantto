@@ -6,7 +6,7 @@ const path=require('node:path');
 const vm=require('node:vm');
 const projection=require('../modules/cobranza-cor/cobranza-cor-dashboard-proyeccion');
 const code=fs.readFileSync(path.join(__dirname,'..','modules/cobranza-cor/cobranza-cor-dashboard.js'),'utf8');
-const currencies=['MXN','USD','EUR'];
+const currencies=['MXN','USD','EUR'],displayCurrencies=['USD','EUR','MXN'];
 function block(moneda,total){
   return {moneda,kpis:{total,corriente:0,vencido:total,sin_fecha:0},
     calidad:{hitos_sin_fecha:0,sin_importe:0,hitos_con_saldo:1},
@@ -55,13 +55,15 @@ test('Todas por defecto: una consulta; cambiar moneda solo oculta bloques sin re
   const f=fixture();assert.equal(f.window.ManttoCobranzaCorDashboard.init(),true);await f.tick();
   assert.equal(f.node('#ccor-ds-moneda').value,'TODAS');
   assert.match(f.node('#ccor-ds-moneda').innerHTML,/<option value="TODAS">Todas<\/option>/);
-  assert.deepEqual(f.visible(),currencies);
+  assert.deepEqual(f.visible(),displayCurrencies);
   const html=f.node('.ccor-ds-body').innerHTML;
-  assert.equal((html.match(/class="ccor-ec-card ccor-ds-kpi /g)||[]).length,12);
+  assert.equal((html.match(/class="ccor-ec-card ccor-ds-kpi /g)||[]).length,16);
+  assert.ok(html.indexOf('Resumen General')<html.indexOf('data-ds-currency="USD"'));
+  assert.ok(html.indexOf('data-ds-currency="MXN"')<html.indexOf('aria-label="Aditivas"'));
   assert.equal((html.match(/Top 10 deudores por hito/g)||[]).length,3);
   assert.equal((html.match(/Top 10 hitos con mayor deuda/g)||[]).length,3);
   for(const c of ['MXN','EUR','USD','TODAS']){
-    await f.select('moneda',c);assert.deepEqual(f.visible(),c==='TODAS'?currencies:[c]);
+    await f.select('moneda',c);assert.deepEqual(f.visible(),c==='TODAS'?displayCurrencies:[c]);
     assert.equal(f.node('.ccor-ds-body').innerHTML,html);
   }
   assert.equal(f.projections(),1);assert.deepEqual(f.calls,['/api/cobranza-cor/dashboard?moneda=TODAS&vista=local']);
@@ -72,7 +74,7 @@ test('cliente, proyecto, supervisor, vendedor y limpiar son locales; se conserva
   const n=f.projections();await f.select('moneda','EUR');assert.equal(f.projections(),n);
   await f.select('ppns','P1');await f.select('supervisor','AB');await f.select('asesor','EF');
   await f.select('asesor','GH');assert.match(f.node('.ccor-ds-status').textContent,/0 proyectos filtrados/);
-  await f.click('data-ds-reset');assert.deepEqual(f.visible(),currencies);assert.equal(f.node('#ccor-ds-moneda').value,'TODAS');
+  await f.click('data-ds-reset');assert.deepEqual(f.visible(),displayCurrencies);assert.equal(f.node('#ccor-ds-moneda').value,'TODAS');
   const before=f.projections();await f.select('cliente','Cliente A');assert.equal(f.projections(),before);
   assert.equal(f.calls.length,1);
   await f.click('data-ds-refresh');assert.equal(f.calls.length,2);
@@ -131,4 +133,18 @@ test('lectura iniciada antes de medianoche renueva el corte solo si quedo anteri
   f.resolve();await f.tick();assert.equal(f.calls.length,2);
   f.resolve();await f.tick();assert.equal(f.cuts.at(-1),'2026-12-04');
   await f.fireTimers();assert.equal(f.calls.length,2);
+});
+
+test('tipo de cambio calcula solo el resumen local sin consultas ni reproyecciones',async()=>{
+  const f=fixture();f.window.ManttoCobranzaCorDashboard.init();await f.tick();
+  const original=f.node('.ccor-ds-body').innerHTML;
+  f.listeners.change({target:{dataset:{dsFx:'USD'},value:'20'}});
+  assert.match(f.node('#ccor-ds-general-values').innerHTML,/Captura ambos tipos/);
+  f.listeners.input({target:{dataset:{dsFx:'EUR'},value:'22'}});
+  const updated=f.node('#ccor-ds-general-values').innerHTML;
+  assert.match(updated,/11,770\.00/);
+  assert.equal(f.node('.ccor-ds-body').innerHTML,original);
+  assert.equal(f.calls.length,1);assert.equal(f.projections(),1);
+  f.listeners.input({target:{dataset:{dsFx:'USD'},value:'0'}});
+  assert.match(f.node('#ccor-ds-general-values').innerHTML,/Captura ambos tipos/);
 });

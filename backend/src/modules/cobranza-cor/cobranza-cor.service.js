@@ -1791,6 +1791,7 @@ async function dashboard_cor(query = {}, informationAccess) {
     const allProjects = (await repository.listEstadosCuenta_cor(connection, {}, visibleUserIds)).map(serializeEstadoCuentaMain_cor);
     const projects = ds.filterProjects_cor(allProjects, filtros);
     const rowsByProject = new Map();
+    const aditivasByProject=localSnapshot?new Map():null;
     const group = (rows,field) => {
       const map=new Map();
       for(const row of rows){
@@ -1804,11 +1805,12 @@ async function dashboard_cor(query = {}, informationAccess) {
     for(let i=0;i<projects.length;i+=BATCH_SIZE){
       const batch=projects.slice(i,i+BATCH_SIZE);
       const keys=batch.map(p=>p.ppns);
-      const [sourceRows,facturaRows,pagoRows,relacionPagoRows]=await Promise.all([
+      const [sourceRows,facturaRows,pagoRows,relacionPagoRows,aditivaRows]=await Promise.all([
         repository.listFuenteEstadoCuenta_cor(connection,keys,seccionD),
         repository.listFacturasEstadoCuenta_cor(connection,keys),
         manual?Promise.resolve([]):pagosRepository.listPagosEstadoCuenta_cor(connection,keys),
-        manual?Promise.resolve([]):pagosRepository.listRelacionesEstadoCuenta_cor(connection,keys)
+        manual?Promise.resolve([]):pagosRepository.listRelacionesEstadoCuenta_cor(connection,keys),
+        localSnapshot?repository.listAditivasDashboard_cor(connection,keys):Promise.resolve([])
       ]);
       const movimientos=manual?await manualIntegration.listMovements_cor(connection,keys):[];
       const sourceByProject=group(sourceRows,'id_proyecto_origen');
@@ -1816,6 +1818,7 @@ async function dashboard_cor(query = {}, informationAccess) {
       const pagosByProject=group(pagoRows,'ppns');
       const relacionesByProject=group(relacionPagoRows,'ppns');
       const movimientosByProject=group(movimientos,'ppns');
+      if(aditivasByProject)for(const [key,rows] of group(aditivaRows,'ppns'))aditivasByProject.set(key,rows);
       for(const project of batch){
         const k=ds.key_cor(project.ppns);
         const detail=consolidarHitosEstadoCuenta_cor({
@@ -1827,7 +1830,7 @@ async function dashboard_cor(query = {}, informationAccess) {
       }
     }
     const result=localSnapshot
-      ? ds.buildDashboardSnapshot_cor({projects,rowsByProject,fechaCorte})
+      ? ds.buildDashboardSnapshot_cor({projects,rowsByProject,fechaCorte,aditivasByProject})
       : ds.buildDashboard_cor({projects,rowsByProject,moneda,fechaCorte});
     await connection.commit();
     readTransaction=false;

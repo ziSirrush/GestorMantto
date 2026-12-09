@@ -1317,6 +1317,30 @@
     }finally{state.paymentSaving=false;if(submit)submit.disabled=false;}
   }
 
+  // Seccion E01: usar exclusivamente el saldo de fondo conciliado por la API.
+  // No reconstruir importes desde pagos o porcentajes en el navegador.
+  function renderFondoGarantiaSection_cor(detail){
+    if(detail?.seccion_d!==true)return '';
+    const rows=getMovements_cor(detail).filter(row=>row.seccion_d===true&&row.es_parcial_integrado!==true&&row.fondo_garantia===true);
+    const totals=new Map();
+    for(const row of rows){
+      const c=String(row.moneda||'').trim().toUpperCase();
+      if(!/^(MXN|USD|EUR)$/.test(c))continue;
+      const bucket=totals.get(c)||{importe:0,pendiente:0,sinImporte:false,sinPendiente:false};
+      for(const [key,missing,field] of [['importe','sinImporte','fondo_garantia_importe'],['pendiente','sinPendiente','fondo_garantia_pendiente']]){
+        const v=number_cor(row[field]);
+        if(v===null||!Number.isSafeInteger(Math.round(v*100)))bucket[missing]=true;
+        else{const sum=bucket[key]+Math.round(v*100);if(!Number.isSafeInteger(sum))bucket[missing]=true;else bucket[key]=sum;}
+      }
+      totals.set(c,bucket);
+    }
+    const body=rows.map(row=>'<tr><td>'+escapeHtml_cor(text_cor(row.condicion))+'</td><td>'+escapeHtml_cor(text_cor(row.moneda))+'</td><td>'+escapeHtml_cor(formatPercent_cor(row.porcentaje_fondo_garantia))+'</td><td class="ccor-ec-num">'+escapeHtml_cor(formatAmount_cor(row.fondo_garantia_importe))+'</td><td class="ccor-ec-num is-pending">'+escapeHtml_cor(formatAmount_cor(row.fondo_garantia_pendiente))+'</td></tr>').join('');
+    const footer=[...totals].map(([c,b])=>'<tr class="ccor-ec-total-row"><td colspan="3">TOTAL '+escapeHtml_cor(c)+'</td><td class="ccor-ec-num">'+escapeHtml_cor(formatAmount_cor(b.sinImporte?null:b.importe/100))+'</td><td class="ccor-ec-num is-pending">'+escapeHtml_cor(formatAmount_cor(b.sinPendiente?null:b.pendiente/100))+'</td></tr>').join('');
+    return '<section class="ccor-ec-card ccor-ec-fondo-section"><div class="ccor-ec-account-title">FONDO DE GARANTÍA</div><p class="ccor-ec-muted" style="padding:0 12px">Retenciones activas por hito, sin duplicar sus parcialidades. Al liberar una retención deja de aparecer aquí y su saldo pasa a cobranza. Totales separados por moneda; sin sumar monedas no identificadas.</p>'+
+      '<div class="ccor-ec-table-wrap"><table class="ccor-ec-table ccor-ec-detail-table"><thead><tr><th>Hito</th><th>Moneda</th><th>Retención %</th><th>Fondo pactado / aplicado</th><th>Fondo pendiente</th></tr></thead><tbody>'+
+      (body||'<tr><td colspan="5" class="ccor-ec-table-empty">Sin fondos de garantía activos.</td></tr>')+footer+'</tbody></table></div></section>';
+  }
+
   function renderPagosSection_cor(detail){
     if(manualMode_cor(detail))return renderManualPaymentsSection_cor(detail);
     const pagos=getPagos_cor(detail);
@@ -1742,6 +1766,8 @@
         ${renderFacturasSection_cor(detail)}
 
         ${renderPagosSection_cor(detail)}
+
+        ${renderFondoGarantiaSection_cor(detail)}
 
         <section class="ccor-ec-info-grid">
 

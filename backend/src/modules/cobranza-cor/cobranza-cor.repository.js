@@ -837,6 +837,23 @@ async function listAditivasEstadoCuenta_cor(connection, ppns) {
   return rows;
 }
 
+// Dashboard: agregados por proyecto autorizado y moneda, sin exportar filas de aditivas.
+async function listAditivasDashboard_cor(connection, ppns) {
+  if(!Array.isArray(ppns)||!ppns.length)return [];
+  const [rows]=await connection.query(
+    "SELECT "+normalizedKeySql_cor('a.pp_ns')+" AS ppns, "+normalizedKeySql_cor('a.moneda')+" AS moneda, "+
+    "COUNT(*) AS registros, SUM(a.monto_total) AS monto_total, SUM(a.monto_pagado) AS monto_pagado, SUM(a.pendiente_pago) AS pendiente_pago, "+
+    "COUNT(*)-COUNT(a.monto_total) AS sin_total, COUNT(*)-COUNT(a.monto_pagado) AS sin_pagado, COUNT(*)-COUNT(a.pendiente_pago) AS sin_pendiente "+
+    "FROM "+TABLES_COR.aditivas+" a WHERE a.activo=1 AND "+usablePpnsSql_cor('a.pp_ns')+
+    " AND "+normalizedKeySql_cor('a.pp_ns')+" IN ("+ppns.map(()=>normalizedKeySql_cor('?')).join(', ')+")"+
+    " AND "+normalizedKeySql_cor('a.estatus_trabajos')+" NOT IN ('CANCELADO','CANCELADA','CANCELADOS','CANCELADAS','ANULADO','ANULADA','ANULADOS','ANULADAS')"+
+    " AND "+normalizedKeySql_cor('a.estatus_cobranza')+" NOT IN ('CANCELADO','CANCELADA','CANCELADOS','CANCELADAS','ANULADO','ANULADA','ANULADOS','ANULADAS')"+
+    " GROUP BY "+normalizedKeySql_cor('a.pp_ns')+", "+normalizedKeySql_cor('a.moneda'),
+    ppns
+  );
+  return rows;
+}
+
 async function getAditivaFacturable_cor(connection, ppns, idAditivaCor) {
   const [rows] = await connection.query(
     `SELECT
@@ -1149,6 +1166,7 @@ module.exports = {
   findHitosFacturaCarga_cor,
   getHitoFacturable_cor,
   listAditivasEstadoCuenta_cor,
+  listAditivasDashboard_cor,
   getAditivaFacturable_cor,
   existeFuentePpns_cor,
   lockCrearEstadoCuentaPpns_cor,
