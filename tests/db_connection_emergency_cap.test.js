@@ -267,7 +267,8 @@ function bootFixture({failedChecks=1}={}) {
     './jobs/movimientosCriticosCierreSemanal.job':['startMovimientosCriticosCierreSemanalJob','stopMovimientosCriticosCierreSemanalJob'],
     './jobs/instalacionesAdministracionCalculados.job':['startInstalacionesAdministracionCalculadosJob','stopInstalacionesAdministracionCalculadosJob'],
     './jobs/cobranzaUniFkValidator.job':['startCobranzaUniFkValidatorJob','stopCobranzaUniFkValidatorJob'],
-    './jobs/instalacionesProgramacionAuditoria.job':['startJob','stopJob']
+    './jobs/instalacionesProgramacionAuditoria.job':['startJob','stopJob'],
+    './jobs/almacenPrestamos.job':['startAlmacenPrestamosJob','stopAlmacenPrestamosJob']
   })){
     mocks[file]={};for(const k of keys)mocks[file][k]=()=>{starts[k]=(starts[k]||0)+1;};
   }
@@ -287,10 +288,12 @@ test('si Aiven falla al inicio la API escucha y reintenta sin duplicar jobs',asy
   assert.equal(f.timers[0].ms,30000);
   assert.equal(f.starts.startPortafolioCierreMensualJob||0,0);
   assert.equal(f.starts.startCobranzaUniFkValidatorJob||0,0);
+  assert.equal(f.starts.startAlmacenPrestamosJob||0,0);
   await f.timers[0].fn();
   assert.equal(f.timers.length,2);
   assert.equal(f.timers[1].ms,60000);
   assert.equal(f.starts.startPushNotificationsJob||0,0);
+  assert.equal(f.starts.startAlmacenPrestamosJob||0,0);
   await f.timers[1].fn();
   assert.equal(f.timers.length,2);
   assert.equal(f.starts.startPortafolioCierreMensualJob,1);
@@ -298,6 +301,9 @@ test('si Aiven falla al inicio la API escucha y reintenta sin duplicar jobs',asy
   assert.equal(f.starts.startPushNotificationsJob,1);
   assert.equal(f.starts.startInstalacionesAdministracionCalculadosJob,1);
   assert.equal(f.starts.startCobranzaUniFkValidatorJob,1);
+  assert.equal(f.starts.startAlmacenPrestamosJob,1);
+  await f.timers[1].fn();
+  assert.equal(f.starts.startAlmacenPrestamosJob,1);
   assert.equal(f.checks(),3);
 });
 
@@ -306,6 +312,7 @@ test('cuando la DB arranca lista no programa reintentos adicionales',async()=>{
   await f.runner.startServer();
   assert.equal(f.starts.startPushNotificationsJob,1);
   assert.equal(f.starts.startCobranzaUniFkValidatorJob,1);
+  assert.equal(f.starts.startAlmacenPrestamosJob,1);
   assert.equal(f.timers.length,0);
 });
 
@@ -322,6 +329,8 @@ test('el cierre ordenado detiene todos los jobs activos restantes',async()=>{
     'stopEquiposCriticosSalidaU35Job',
     'stopMovimientosCriticosCierreSemanalJob',
     'stopInstalacionesAdministracionCalculadosJob',
-    'stopCobranzaUniFkValidatorJob'
+    'stopCobranzaUniFkValidatorJob',
+    'stopJob',
+    'stopAlmacenPrestamosJob'
   ]) assert.equal(f.starts[stop],1,stop);
 });

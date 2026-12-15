@@ -67,6 +67,7 @@ function startScheduledJobs(databaseReady) {
     logger.warn('Job de calculados de Instalaciones Administracion no iniciado porque MySQL no esta disponible.');
     logger.warn('[COBRANZA_UNI_FK] Validador no iniciado porque MySQL no esta disponible.');
     logger.warn('[INT9] Conciliacion nocturna de Programacion de Personal pendiente de MySQL.');
+    logger.warn('[ALMACEN_PRESTAMOS] Job no iniciado porque MySQL no esta disponible.');
     return;
   }
 
