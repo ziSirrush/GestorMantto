@@ -200,7 +200,7 @@ test('contrato: backend conecta rutas de préstamo y frontend abandona Excel', (
   assert.match(routes,/router\.get\('\/prestamos\/devoluciones'/);
   assert.match(query,/loanQueries\.getLoanReturns\(scope,query\)/);
   assert.doesNotMatch(frontend,/statusPill\('Fuente Excel','ok'\)/);
-  assert.match(loader,/20261110-prestamos-costo-discrepancia-v001/);
+  assert.match(loader,/20261215-prestamos-operativos-v001/);
 });
 
 test('saldo: agregar devoluciones válidas antes de unir, excluir rechazadas y evitar saldo negativo en KPIs', async () => {

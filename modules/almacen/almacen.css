@@ -264,3 +264,31 @@
 .alm-audit-save-state.is-error{color:#b91c1c;opacity:1}
 .alm-source-selected-note{font-weight:700}
 @media(max-width:780px){.alm-audit-history-row{grid-template-columns:1fr 1fr}.alm-audit-history-row>div:first-child{grid-column:1/-1}}
+
+/* Préstamos operativos: reutiliza tarjetas, filtros y tablas de Almacén. */
+.alm-loan-section{padding:16px;display:grid;gap:12px;min-width:0}
+.alm-loan-section h3{margin:8px 0 2px;font-size:14px;color:#0d2e6e}
+.alm-loan-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.alm-loan-primary{border:1px solid #1f5fae;border-radius:9px;background:#1f5fae;color:#fff;padding:9px 15px;font:inherit;font-size:12px;font-weight:800;cursor:pointer}
+.alm-loan-primary:hover{background:#174b8c}
+.alm-loan-primary:disabled,.alm-loan-section button:disabled,.alm-loan-company:disabled{opacity:.5;cursor:not-allowed}
+.alm-loan-section input,.alm-loan-section select{box-sizing:border-box;min-width:0;max-width:100%;padding:8px 10px;border:1px solid #dbe3ef;border-radius:8px;background:#fafbfd;color:#334155;font:inherit;font-size:12px}
+.alm-loan-section input:focus,.alm-loan-section select:focus{outline:2px solid #93b4f7;outline-offset:1px}
+.alm-loan-section .alm-table input[name=cantidad]{width:118px}
+.alm-loan-section .alm-table input[name=observaciones]{min-width:160px;width:100%}
+.alm-loan-section .alm-table select{min-width:150px}
+.alm-loan-section [data-alm-loan-draft]{display:grid;gap:12px}
+.alm-loan-editor-fields{display:grid;gap:12px;margin-bottom:14px}
+.alm-loan-muted{color:#64748b;font-size:12px;line-height:1.5;margin:0}
+.alm-loan-success{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 16px;border:1px solid #a7f3d0;border-radius:10px;background:#ecfdf5;color:#065f46;font-size:13px;font-weight:700}
+.alm-loan-ref{display:grid;gap:4px;margin-bottom:7px}
+.alm-loan-ref small{display:flex;flex-wrap:wrap;align-items:center;gap:5px;color:#64748b}
+.alm-loan-history{display:grid;gap:8px}
+.alm-loan-history article{padding:12px;border:1px solid #dbe3ef;border-radius:9px;display:grid;gap:6px}
+.alm-loan-history small{color:#64748b}
+.alm-loan-history p{margin:0;overflow-wrap:anywhere}
+.alm-loan-history pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#334155;font-size:11px;background:#f4f7fc;padding:10px}
+.alm-loan-history summary{cursor:pointer;font-size:12px}
+.alm-loan-age-neutral small,.alm-loan-age-neutral strong{color:#64748b}
+.alm-loan-age-grid{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+@media(max-width:640px){.alm-loan-section{padding:12px}.alm-loan-actions{gap:6px}.alm-loan-section .alm-filter-row{align-items:stretch}}

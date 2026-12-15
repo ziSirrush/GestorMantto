@@ -116,6 +116,7 @@ function loanWhere(scope, query = {}, today = cdmxDate()) {
   else if (status === 'DEVUELTOS') clauses.push("p.estatus_operativo='ACTIVO'",CLOSED_SQL);
   else if (status === 'CANCELADOS') clauses.push("p.estatus_operativo='CANCELADO'");
   else if (status !== 'TODOS') throw assignmentError('Estatus de préstamo inválido.', 400, 'ALMACEN_PRESTAMOS_ESTATUS_INVALID');
+  if(query.conOv==='1'||query.conOv===true)clauses.push('JSON_LENGTH(p.ov_referencias_json)>0');
   const company = String(query.company || '').trim().slice(0, 255);
   if (company && company !== 'todas') {
     clauses.push('p.empresa = ?');
@@ -285,9 +286,9 @@ async function getLoans(scope, query = {}) {
       'p.nombre_articulo AS articulo, p.codigo, p.ag, p.empresa, ' +
       "COALESCE(p.folio_prestamo,CONCAT('HIST-',p.id_prestamo)) AS folio,p.linea_folio AS linea, " +
       'p.id_subsidiaria_ns AS idSubsidiariaNs,p.id_ubicacion_origen_ns AS idUbicacionNs,p.almacen_origen AS almacenOrigen,p.almacen_destino AS almacenDestino,CAST(p.id_usuario_responsable AS CHAR) AS idUsuarioResponsable,p.ov_referencias_json AS referenciasOv,p.id_lote_inventario_conciliado AS loteConciliado, ' +
-      'p.responsable, p.sitio, p.cantidad AS cantidadPrestada, ' +
+      'p.responsable, p.sitio, p.cantidad AS cantidadPrestada, CAST(p.cantidad AS CHAR) AS cantidadPrestadaExacta, ' +
       RETURN_QTY_SQL + ' AS cantidadDevuelta, ' + BALANCE_SQL + ' AS cantidad, ' +
-      BALANCE_SQL + ' AS saldoPendiente, ' + RAW_BALANCE_SQL + ' AS saldoCalculado, ' +
+      BALANCE_SQL + ' AS saldoPendiente, CAST('+BALANCE_SQL+' AS CHAR) AS saldoPendienteExacto, ' + RAW_BALANCE_SQL + ' AS saldoCalculado, ' +
       STATUS_SQL + ' AS estatus, ' + CATALOG_TOTAL_COST_SQL + ' AS costo, ' +
       CATALOG_UNIT_COST_SQL + ' AS costoUnitario, ' +
       'COALESCE(cat.costos_distintos_catalogo,0) AS costosCatalogo, ' +
@@ -367,7 +368,7 @@ async function getLoanReturns(scope, query = {}) {
   const from = ' FROM almacen_ns_prestamos_devoluciones r INNER JOIN almacen_ns_prestamos p ON p.id_prestamo=r.id_prestamo WHERE ' + clauses.join(' AND ');
   const [data, count] = await Promise.all([
     db.query('SELECT CAST(r.id_devolucion AS CHAR) AS id, CAST(r.id_prestamo AS CHAR) AS idPrestamo, r.folio_devolucion AS folio, ' +
-      'r.fecha_devolucion AS fecha, r.cantidad_devuelta AS cantidadDevuelta, r.personal_devuelve AS personalDevuelve, ' +
+      'r.fecha_devolucion AS fecha, r.cantidad_devuelta AS cantidadDevuelta, CAST(r.cantidad_devuelta AS CHAR) AS cantidadExacta, r.personal_devuelve AS personalDevuelve, ' +
       'r.sitio_origen AS sitioOrigen, r.condicion_material AS condicion, r.observaciones, ' +
       'r.estatus_validacion AS estatus, r.fecha_resolucion AS fechaResolucion, r.observaciones_validacion AS observacionesValidacion, ' +
       'r.linea_folio AS linea,r.id_ubicacion_receptora_ns AS idUbicacionReceptoraNs,r.almacen_receptor AS almacenReceptor, ' +
