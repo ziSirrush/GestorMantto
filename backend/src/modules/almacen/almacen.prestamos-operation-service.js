@@ -11,6 +11,8 @@ const CREATE_PERMISSION = 'ALMACEN_PRESTAMOS_OPERACIONES_REGISTRAR.CREAR';
 const RETURN_PERMISSION = 'ALMACEN_PRESTAMOS_OPERACIONES_DEVOLVER.CREAR';
 const EDIT_PERMISSION = 'ALMACEN_PRESTAMOS_OPERACIONES_CORREGIR.EDITAR';
 const CANCEL_PERMISSION = 'ALMACEN_PRESTAMOS_OPERACIONES_CANCELAR.DESACTIVAR';
+const OV_PERMISSION = 'ALMACEN_PRESTAMOS_OPERACIONES_OV.EDITAR';
+const RECONCILE_PERMISSION = 'ALMACEN_PRESTAMOS_OPERACIONES_CONCILIAR.EJECUTAR';
 const DESTINATION = 'Almacén Préstamos';
 const MAX_LINES = 100;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -120,6 +122,16 @@ function normalizeReturn(input){
       condicion:cond,idUbicacionReceptoraNs:dest,observaciones:optionalText(item.observaciones,4000,'Observaciones')};
   }).sort((a,b)=>a.idPrestamo===b.idPrestamo?a.condicion.localeCompare(b.condicion):BigInt(a.idPrestamo)<BigInt(b.idPrestamo)?-1:1);
   return out;
+}
+function parseOv(value){
+  if(value==null)return [];
+  const rows=typeof value==='string'?JSON.parse(value):value;
+  if(!Array.isArray(rows))throw error('Referencias OV inconsistentes.',409);
+  return rows;
+}
+function exactTransferReference(row,folio){
+  if(!/^PRE-[A-F0-9]{32}$/i.test(folio||'')||companyKey(row.tipo)!=='TRANSFERENCIADEINVENTARIO')return false;
+  return [row.documento,row.descripcion].some(x=>String(x||'').toUpperCase().split(/[^A-Z0-9_-]+/).includes(folio.toUpperCase()));
 }
 function actorId(req) {
   const info = req && req.informationAccess;
@@ -320,7 +332,8 @@ function createLoanService(db, {activeSource,catalogLot,hasPermission,today=mexi
     'folio_prestamo AS folio,linea_folio AS linea,empresa,fecha_evento AS fecha,cantidad, '+
     'id_subsidiaria_ns AS idSubsidiariaNs,id_ubicacion_origen_ns AS idUbicacionNs,almacen_origen AS almacenOrigen, '+
     'almacen_destino AS almacenDestino,estatus_operativo AS estatus,id_lote_inventario_conciliado AS loteConciliado, '+
-    'responsable,id_usuario_responsable AS idUsuarioResponsable,sitio,ag,nombre_articulo AS articulo';
+    'responsable,id_usuario_responsable AS idUsuarioResponsable,sitio,ag,nombre_articulo AS articulo, ' +
+    'id_lote_inventario_salida AS loteSalida,stock_corte_salida AS stockSalida,CAST(id_movimiento_conciliado AS CHAR) AS movimientoConciliado,ov_referencias_json AS referenciasOv';
   async function lockParents(conn,scope,ids){
     const [rows]=await conn.query('SELECT '+parentColumns+' FROM almacen_ns_prestamos WHERE id_prestamo IN ('+
       idList(ids)+') ORDER BY id_prestamo FOR UPDATE',ids);
@@ -417,7 +430,7 @@ function createLoanService(db, {activeSource,catalogLot,hasPermission,today=mexi
       const pid=String(lookup[0].idPrestamo),parent=(await lockParents(conn,scope,[pid])).get(pid);
       const returns=await lockReturns(conn,[pid]),before=returns.find(r=>String(r.idDevolucion)===id);
       if(!before||parent.estatus!=='ACTIVO')throw error('Devolución no disponible.',409);
-      if(parent.loteConciliado)throw error('La salida ya se concilió; revisa inventario antes de corregir.',409,'ALMACEN_PRESTAMOS_CONCILIACION_PENDIENTE');
+      // Una corrección del saldo no acredita existencias físicas de NS.
       const item={cantidad:body.cantidad==null?String(before.cantidad):formatUnits(decimalUnits(body.cantidad,'Cantidad',true)),
         condicion:body.condicion==null?condition(before.condicion):condition(body.condicion),
         observaciones:body.observaciones===undefined?before.observaciones:optionalText(body.observaciones,4000,'Observaciones')};
@@ -450,7 +463,7 @@ function createLoanService(db, {activeSource,catalogLot,hasPermission,today=mexi
     const motivo=text(body.motivo,1000,'Motivo');
     return transaction(req,CANCEL_PERMISSION,async(conn,actor)=>{
       const parents=await folioParents(conn,scope,id),ids=[...parents.keys()],returns=await lockReturns(conn,ids);
-      if(returns.length||[...parents.values()].some(r=>r.loteConciliado))throw error('No se cancela un préstamo con devoluciones o conciliación.',409,'ALMACEN_PRESTAMOS_CANCEL_DENIED');
+      if(returns.length||[...parents.values()].some(r=>r.loteConciliado||parseOv(r.referenciasOv).length))throw error('No se cancela un préstamo con devoluciones o conciliación.',409,'ALMACEN_PRESTAMOS_CANCEL_DENIED');
       for(const r of parents.values()){
         if(r.estatus==='CANCELADO')continue;
         await conn.query("UPDATE almacen_ns_prestamos SET estatus_operativo='CANCELADO',updated_by=?,historial_operativo="+appendHistory+
@@ -494,6 +507,62 @@ function createLoanService(db, {activeSource,catalogLot,hasPermission,today=mexi
       return {ok:true,folio:'HIST-'+id,almacenOrigen:dest.name,idUbicacionNs:loc};
     });
   }
-  return {createLoan,createReturn,changeReturn,cancelLoan,changeResponsible,linkHistoricalOrigin};
+  // OV: 433 no transmite el estado confirmado de la OV. La referencia
+  // pendiente jamás descuenta saldo ni escribe en NetSuite.
+  async function linkOv(scope,idValue,body,req){
+    const id=articleId(idValue);object(body,['referenciaOv','cantidad','motivo'],'Vinculación OV');
+    const reference=text(body.referenciaOv,100,'Referencia OV'),motivo=text(body.motivo,1000,'Motivo');
+    const qty=formatUnits(decimalUnits(body.cantidad,'Cantidad',true));
+    return transaction(req,OV_PERMISSION,async(conn,actor)=>{
+      const p=(await lockParents(conn,scope,[id])).get(id),returns=await lockReturns(conn,[id]);
+      const refs=parseOv(p.referenciasOv),existing=refs.find(x=>companyKey(x.referenciaOv)===companyKey(reference));
+      if(existing){
+        if(existing.cantidad!==qty)throw error('OV vinculada con otra cantidad.',409,'ALMACEN_PRESTAMOS_OV_CONFLICT');
+        return {ok:true,repetido:true,...existing};
+      }
+      const allocated=refs.reduce((n,x)=>n+decimalUnits(x.cantidad,'OV pendiente',true),0n);
+      if(allocated+decimalUnits(qty,'Cantidad',true)>pending(p,returns))
+        throw error('La OV supera el saldo pendiente.',409,'ALMACEN_PRESTAMOS_SALDO_INSUFICIENTE');
+      const row={referenciaOv:reference,cantidad:qty,estatus:'PENDIENTE_CONFIRMACION_NS',actor,fechaUtc:new Date().toISOString()};
+      await conn.query("UPDATE almacen_ns_prestamos SET ov_referencias_json=JSON_ARRAY_APPEND(COALESCE(ov_referencias_json,JSON_ARRAY()),'$',CAST(? AS JSON)),updated_by=?,historial_operativo="+appendHistory+
+        ' WHERE id_prestamo=CAST(? AS UNSIGNED)',[JSON.stringify(row),actor,event('OV_VINCULADA',actor,motivo,null,row),id]);
+      return {ok:true,repetido:false,...row};
+    });
+  }
+  async function confirmReconciliation(scope,idValue,body,req){
+    const id=articleId(idValue);object(body,['idMovimiento','loteInventario','motivo'],'Conciliación');
+    const movementId=articleId(body.idMovimiento),lot=uuid(body.loteInventario,'Corte'),motivo=text(body.motivo,1000,'Evidencia');
+    return transaction(req,RECONCILE_PERMISSION,async(conn,actor)=>{
+      const source=await activeSource(scope,conn,{lock:true});
+      if(!source?.loaded||source.loteImportacion!==lot||source.fechaCorte!==today())
+        throw error('Se requiere el corte activo del día.',409,'ALMACEN_PRESTAMOS_CORTE_INVALID');
+      const p=(await lockParents(conn,scope,[id])).get(id);
+      if(p.loteConciliado){
+        if(p.movimientoConciliado===movementId)return {ok:true,repetido:true,loteInventario:p.loteConciliado,idMovimiento:movementId};
+        throw error('Préstamo ya conciliado.',409);
+      }
+      if(p.estatus!=='ACTIVO'||!p.folio||!p.loteSalida||p.loteSalida===lot||p.stockSalida==null)
+        throw error('No existe corte posterior comparable.',409,'ALMACEN_PRESTAMOS_CONCILIACION_PENDIENTE');
+      const [rows]=await conn.query('SELECT CAST(m.id_movimiento AS CHAR) AS idMovimiento,m.tipo_transaccion AS tipo,'+
+        'm.numero_documento AS documento,m.descripcion,m.fecha_transaccion AS fecha,m.cantidad '+
+        'FROM almacen_ns_movimientos m INNER JOIN almacen_ns_lotes l ON l.id_lote=m.ultimo_lote_id '+
+        "WHERE m.id_movimiento=CAST(? AS UNSIGNED) AND m.estado_origen='VIGENTE' AND l.tipo_fuente='MOVIMIENTOS_433' AND l.estado='PUBLICADO' AND l.es_completo=1 "+
+        'AND m.id_articulo_ns=CAST(? AS UNSIGNED) AND m.id_subsidiaria_ns=? AND m.id_ubicacion_ns=? FOR UPDATE',
+        [movementId,p.idArticuloNs,String(p.subsidiary.id),p.idUbicacionNs]);
+      const m=rows[0],qty=decimalUnits(p.cantidad,'Cantidad');
+      if(!m||!m.fecha||!p.fecha||m.fecha<p.fecha||m.fecha>=source.fechaCorte||
+         qty<=0n||decimalUnits(m.cantidad,'Movimiento')!==-qty||!exactTransferReference(m,p.folio))
+        throw error('El movimiento 433 no acredita inequívocamente este folio.',409,'ALMACEN_PRESTAMOS_MOVIMIENTO_NO_ACREDITA');
+      const [stock]=await conn.query('SELECT fisico FROM almacen_ns_inventario WHERE id_lote=? AND id_articulo_ns=CAST(? AS UNSIGNED) AND id_subsidiaria_ns=? AND id_ubicacion_ns=?',
+        [lot,p.idArticuloNs,String(p.subsidiary.id),p.idUbicacionNs]);
+      if(stock.length!==1||decimalUnits(p.stockSalida,'Stock inicial')-decimalUnits(stock[0].fisico,'Stock actual')<qty)
+        throw error('El corte no acredita la disminución.',409,'ALMACEN_PRESTAMOS_CONCILIACION_PENDIENTE');
+      await conn.query('UPDATE almacen_ns_prestamos SET id_lote_inventario_conciliado=?,id_movimiento_conciliado=CAST(? AS UNSIGNED),updated_by=?,historial_operativo='+appendHistory+
+        ' WHERE id_prestamo=CAST(? AS UNSIGNED)',[lot,movementId,actor,event('SALIDA_CONCILIADA',actor,motivo,
+          {lote:p.loteSalida,stock:String(p.stockSalida)},{lote:lot,stock:String(stock[0].fisico),idMovimiento:movementId}),id]);
+      return {ok:true,repetido:false,loteInventario:lot,idMovimiento:movementId};
+    });
+  }
+  return {createLoan,createReturn,changeReturn,cancelLoan,changeResponsible,linkHistoricalOrigin,linkOv,confirmReconciliation};
 }
-module.exports = {createLoanService,normalizePayload,normalizeReturn,decimalUnits,formatUnits,companyKey,authorizedLoan,CREATE_PERMISSION,RETURN_PERMISSION,EDIT_PERMISSION,CANCEL_PERMISSION,MAX_LINES};
+module.exports = {createLoanService,normalizePayload,normalizeReturn,decimalUnits,formatUnits,companyKey,authorizedLoan,CREATE_PERMISSION,RETURN_PERMISSION,EDIT_PERMISSION,CANCEL_PERMISSION,OV_PERMISSION,RECONCILE_PERMISSION,parseOv,exactTransferReference,MAX_LINES};

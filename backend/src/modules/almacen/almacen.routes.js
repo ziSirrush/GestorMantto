@@ -87,6 +87,8 @@ router.patch('/prestamos/devoluciones/:id',...guard(PERMISSION.prestamos),write(
 router.post('/prestamos/:id/cancelar',...guard(PERMISSION.prestamos),write((scope,body,req)=>loanOperations.cancelLoan(scope,req.params.id,body,req)));
 router.patch('/prestamos/:id/responsable',...guard(PERMISSION.prestamos),write((scope,body,req)=>loanOperations.changeResponsible(scope,req.params.id,body,req)));
 router.patch('/prestamos/:id/origen-historico',...guard(PERMISSION.prestamos),write((scope,body,req)=>loanOperations.linkHistoricalOrigin(scope,req.params.id,body,req)));
+router.post('/prestamos/:id/ov',...guard(PERMISSION.prestamos),write((scope,body,req)=>loanOperations.linkOv(scope,req.params.id,body,req)));
+router.post('/prestamos/:id/conciliar',...guard(PERMISSION.prestamos),write((scope,body,req)=>loanOperations.confirmReconciliation(scope,req.params.id,body,req)));
 router.get('/resguardos/catalogos',...guard(PERMISSION.resguardos),read(scope=>ns.getGuardCatalogs(scope)));
 router.get('/resguardos',...guard(PERMISSION.resguardos),read((scope,q)=>ns.getGuards(scope,q)));
 

@@ -5,7 +5,7 @@
 // original. La condición física se valida al registrar la devolución;
 // los registros rechazados, cancelados o pendientes no descuentan.
 const db = require('../../config/db');
-const {companyKey} = require('./almacen.prestamos-operation-service');
+const {companyKey,parseOv} = require('./almacen.prestamos-operation-service');
 
 const COMPANY_SQL = "REPLACE(REPLACE(REPLACE(UPPER(CONVERT(TRIM(p.empresa) USING utf8mb4)) COLLATE utf8mb4_unicode_ci, '.', ''), ' ', ''), ',', '')";
 const RESPONSIBLE_SQL = "COALESCE(NULLIF(CONVERT(TRIM(p.responsable) USING utf8mb4) COLLATE utf8mb4_unicode_ci, ''), 'SIN RESPONSABLE')";
@@ -266,7 +266,7 @@ async function getLoans(scope, query = {}) {
     db.query('SELECT p.id_prestamo AS id, p.id_articulo_ns AS idArticuloNs, ' +
       'p.nombre_articulo AS articulo, p.codigo, p.ag, p.empresa, ' +
       "COALESCE(p.folio_prestamo,CONCAT('HIST-',p.id_prestamo)) AS folio,p.linea_folio AS linea, " +
-      'p.id_subsidiaria_ns AS idSubsidiariaNs,p.id_ubicacion_origen_ns AS idUbicacionNs,p.almacen_origen AS almacenOrigen,p.almacen_destino AS almacenDestino,p.id_usuario_responsable AS idUsuarioResponsable, ' +
+      'p.id_subsidiaria_ns AS idSubsidiariaNs,p.id_ubicacion_origen_ns AS idUbicacionNs,p.almacen_origen AS almacenOrigen,p.almacen_destino AS almacenDestino,p.id_usuario_responsable AS idUsuarioResponsable,p.ov_referencias_json AS referenciasOv,p.id_lote_inventario_conciliado AS loteConciliado, ' +
       'p.responsable, p.sitio, p.cantidad AS cantidadPrestada, ' +
       RETURN_QTY_SQL + ' AS cantidadDevuelta, ' + BALANCE_SQL + ' AS cantidad, ' +
       BALANCE_SQL + ' AS saldoPendiente, ' + RAW_BALANCE_SQL + ' AS saldoCalculado, ' +
@@ -290,7 +290,7 @@ async function getLoans(scope, query = {}) {
     ok: true, available: total > 0, kind: 'PRESTAMOS',
     source: loanSource(scope, total),
     rows: data[0].map(item => ({
-      ...item, cantidad: numeric(item.cantidad),
+      ...item, referenciasOv:parseOv(item.referenciasOv), cantidad: numeric(item.cantidad),
       cantidadPrestada: numeric(item.cantidadPrestada),
       cantidadDevuelta: numeric(item.cantidadDevuelta),
       saldoPendiente: numeric(item.saldoPendiente),
