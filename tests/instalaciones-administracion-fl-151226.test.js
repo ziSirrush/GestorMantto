@@ -1,0 +1,51 @@
+'use strict';
+const test=require('node:test'), assert=require('node:assert/strict');
+const constants=require('../backend/src/modules/instalaciones-administracion/instalaciones-administracion.constants');
+const rules=require('../backend/src/modules/instalaciones-administracion/instalaciones-administracion.auto-rules');
+const policy=require('../backend/src/modules/instalaciones-administracion/instalaciones-administracion.field-policy');
+const states=require('../backend/src/modules/instalaciones-administracion/instalaciones-administracion.estados.service');
+const ghost=require('../modules/instalaciones-administracion/instalaciones-administracion-ghost_cor.js').helpers;
+const altas=require('../modules/instalaciones-administracion/instalaciones-administracion-altas-captura_cor.js').helpers;
+const order='supervisor_fl estado referencia_sitio proyecto estatus fecha_visita comentarios_fl avance_oc avance_mo avance_aj fecha_posible_recepcion_cubo fecha_posible_inicio_ajuste tipo_equipo numero_equipo_fabrica marca modelo numero_pisos numero_desembarques numero_puertas velocidad_ms capacidad_kg entrepiso_mm longitud_mm ancho_peldano_mm vendedor carpeta_fisica recepcion_carpeta numero_contrato cliente meses_mantenimiento_gratuito meses_garantia_actas meses_garantia_sitio meses_garantia_restantes fecha_cpvp estatus_produccion fecha_descarga fecha_colocacion_esc_ramp fecha_ccnr fecha_ccr subcontratista fecha_inicio_montaje fecha_fin_montaje_planeado fecha_fin_montaje_modificado fecha_fin_montaje_real dias_restantes fecha_cti fecha_revision_supervisor fecha_minuta_revision_ajuste fecha_liberacion_ajuste ajustador fecha_inicio_ajuste fecha_fin_ajuste_planeado fecha_fin_ajuste_modificado fecha_fin_ajuste_real fecha_reporte_ajuste fecha_protocolo_aceptacion estatus_inspeccion_calidad pendientes_calidad fecha_entrega_cliente formato_caf_pg estatus_equipo_entrega anio_termino semanas_instalacion funcionamiento nomenclatura contacto_cliente_sitio estado_localizacion direccion_proyecto id_proyecto ph_ns ov_ns cliente_ns dias_sin_visita dias_sin_ccnr estatus_completo supervisor_nombre correo_supervisor certificado_regulador proyeccion_entrega presupuesto_mantenimiento_cem costo_mensual_mantenimiento_cem categoria codigo_mantenimiento evaluacion_subcontrato condiciones_obra equipos_mojados minuta_interfon ciudad sup_1 clientes_vip'.split(' ');
+test('FL de 90 columnas en orden y sin ampliar permisos',()=>{
+  assert.deepEqual(constants.FL_ORDER_COR,order);
+  assert.equal(new Set(order).size,90);
+  const groups=Object.entries(constants.GROUPS_COR).map(([key,g])=>({key,...g,permissions:{can_view:true,can_edit:true}}));
+  assert.deepEqual(ghost.visibleColumns_cor([...constants.ALL_OPERATIONAL_FIELDS_COR,'id_ins_fl','rel_admin'],groups,order),order);
+  assert.deepEqual(altas.visibleFields({groups,fl_order:order},ghost),order);
+  const restricted=groups.filter(g=>g.key!=='cliente_contrato');
+  assert.ok(!ghost.visibleColumns_cor(order,restricted,order).includes('clientes_vip'));
+});
+test('transiciones, saltos, regresiones y edicion multiple',()=>{
+  const codes=rules.STATUS_CODES_COR;
+  for(const from of codes)for(const to of codes)assert.deepEqual(ghost.statusProgress_cor(from,to),rules.statusProgress_cor(from,to));
+  assert.deepEqual(rules.statusProgress_cor('03-PM','04-M'),{avance_oc:'100%'});
+  assert.deepEqual(rules.statusProgress_cor('04-M','05-PA'),{avance_mo:'100%'});
+  assert.deepEqual(rules.statusProgress_cor('04-M','06-A'),{avance_mo:'100%'});
+  assert.deepEqual(rules.statusProgress_cor('06-A','07-PE'),{avance_aj:'100%'});
+  assert.deepEqual(rules.statusProgress_cor('03-PM','07-PE'),{avance_oc:'100%',avance_mo:'100%',avance_aj:'100%'});
+  assert.deepEqual(rules.statusProgress_cor('07-PE','04-M'),{});
+  assert.deepEqual(rules.statusProgress_cor('03-PM','01-SUS'),{});
+  const individual=rules.legacyDerivedEdits_cor({estatus:'03-PM'},{estatus:'07-PE'},true);
+  assert.equal(individual.avance_oc,'100%');assert.equal(individual.avance_mo,'100%');assert.equal(individual.avance_aj,'100%');
+  const bulk=rules.legacyDerivedEdits_cor({estatus:'03-PM'},{estatus:'07-PE'},false);
+  assert.ok(!Object.hasOwn(bulk,'avance_oc')&&!Object.hasOwn(bulk,'avance_mo')&&!Object.hasOwn(bulk,'avance_aj'));
+});
+test('fechas nulas, nuevas fechas de obra y CCNR no aplica',()=>{
+  assert.deepEqual(policy.normalizeEditedFields_cor({fecha_ccnr:'N/A',fecha_descarga:null,condiciones_obra:'2026-12-15'}),{fecha_ccnr:'N/A',fecha_descarga:null,condiciones_obra:'2026-12-15'});
+  assert.throws(()=>policy.normalizeEditedFields_cor({condiciones_obra:'2026-02-31'}));
+  assert.equal(policy.fieldMeta_cor('condiciones_obra').kind,'date');
+  assert.equal(rules.derivedForRow_cor({fecha_ccnr:'N/A'},'2026-12-15').dias_sin_ccnr,null);
+  assert.equal(rules.legacyDerivedEdits_cor({fecha_ccnr:'2026-12-01',dias_sin_ccnr:'14'},{fecha_ccnr:'N/A'},true).dias_sin_ccnr,null);
+  assert.deepEqual(ghost.validValue_cor('fecha_ccnr','N/A',{kind:'date'}),{ok:true,value:'N/A'});
+  assert.deepEqual(ghost.validValue_cor('fecha_ccnr','',{kind:'date'}),{ok:true,value:null});
+  assert.throws(()=>policy.normalizeEditedFields_cor({fecha_descarga:'N/A'}));
+});
+test('catalogo cuatro materiales y preservacion de historicos',()=>{
+  assert.deepEqual(states.PRODUCTION_STATUS_CODES_COR,['Fabricacion','En Transito','En Sitio','Sin Produccion']);
+  states.assertProductionStatus_cor({estatus_produccion:'En Bodega'},[{estatus_produccion:'En Bodega'}]);
+  assert.throws(()=>states.assertProductionStatus_cor({estatus_produccion:'En Bodega'}));
+  const catalog={estatus_produccion_v2:states.PRODUCTION_STATUS_CODES_COR.map(codigo=>({codigo,nombre:states.PRODUCTION_STATUS_LABELS_COR[codigo]}))};
+  assert.deepEqual(ghost.productionStatusValues_cor(catalog).map(x=>x.codigo),states.PRODUCTION_STATUS_CODES_COR);
+  assert.ok(ghost.productionStatusOptions_cor(catalog,'',String).includes('Fabricación'));
+});

@@ -338,12 +338,13 @@ function dateYmd_cor(value) {
 function commonVisitCcnrFlags_cor(row) {
   const diasVisita = numberOrNull_cor(row.dias_sin_visita);
   const enSitio = String(row.estatus_produccion || '').trim() === 'En Sitio';
+  const ccnrNoAplica = String(row.fecha_ccnr ?? '').trim().toUpperCase() === 'N/A';
   const tieneCcnr = !isEmptyMarker_cor(row.fecha_ccnr);
   const diasCcnr = numberOrNull_cor(row.dias_sin_ccnr);
   const flags = [];
 
-  if (enSitio && !tieneCcnr) flags.push({ emoji: '‼️', texto: 'Falta 1era CCNR' });
-  if (enSitio && tieneCcnr && diasCcnr !== null && diasCcnr >= 45) {
+  if (!ccnrNoAplica && enSitio && !tieneCcnr) flags.push({ emoji: '‼️', texto: 'Falta 1era CCNR' });
+  if (!ccnrNoAplica && enSitio && tieneCcnr && diasCcnr !== null && diasCcnr >= 45) {
     flags.push({ emoji: '⚠️', texto: 'Actualizar CCNR' });
   }
   if (diasVisita !== null && diasVisita >= 45) flags.push({ emoji: '📅', texto: 'Requiere visita' });

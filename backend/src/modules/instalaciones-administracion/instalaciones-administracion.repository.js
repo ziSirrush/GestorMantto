@@ -5,6 +5,7 @@
 
 const db = require('../../config/db');
 const { ALL_OPERATIONAL_FIELDS_COR } = require('./instalaciones-administracion.constants');
+const { legacyDerivedEdits_cor } = require('./instalaciones-administracion.auto-rules');
 
 const SEARCHABLE_FIELDS_COR = Object.freeze([
   'proyecto', 'id_proyecto', 'referencia_sitio', 'numero_equipo_fabrica', 'cliente'
@@ -187,7 +188,7 @@ async function updateRecordById_cor({ id, scope, changes, expected, beforeCommit
     if (conflicts.length) throw concurrencyError_cor(conflicts);
 
     const actualChanges = {};
-    for (const [field, value] of Object.entries(changes)) {
+    for (const [field, value] of Object.entries(legacyDerivedEdits_cor(before, changes, true))) {
       if (comparable_cor(before[field]) !== comparable_cor(value)) {
         actualChanges[field] = value;
       }
@@ -426,7 +427,7 @@ async function updateProjectBatch_cor({ projectKey, ids, scope, changes, expecte
     for (const id of sortedIds) {
       const before = originals.get(id);
       const effective = {};
-      for (const [field, value] of Object.entries(changes)) {
+      for (const [field, value] of Object.entries(legacyDerivedEdits_cor(before, changes, false))) {
         if (comparable_cor(before[field]) !== comparable_cor(value)) effective[field] = value;
       }
       if (!Object.keys(effective).length) {

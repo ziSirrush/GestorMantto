@@ -25,10 +25,10 @@ const EXPECTED_GROUPS = [
   'responsables'
 ];
 
-test('Fase 2 + FIX1 conserva 11 grupos y 93 campos operativos unicos', () => {
+test('Fase 2 + FIX1 conserva 11 grupos y 94 campos operativos unicos', () => {
   assert.deepEqual(Object.keys(constants.GROUPS_COR), EXPECTED_GROUPS);
-  assert.equal(constants.ALL_OPERATIONAL_FIELDS_COR.length, 93);
-  assert.equal(new Set(constants.ALL_OPERATIONAL_FIELDS_COR).size, 93);
+  assert.equal(constants.ALL_OPERATIONAL_FIELDS_COR.length, 94);
+  assert.equal(new Set(constants.ALL_OPERATIONAL_FIELDS_COR).size, 94);
 });
 
 test('FIX1: catalogo operativo exige dos permisos explicitos sin inferir privilegios del rol', () => {

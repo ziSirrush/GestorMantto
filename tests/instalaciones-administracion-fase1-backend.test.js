@@ -24,10 +24,10 @@ const EXPECTED_GROUPS = [
   'responsables'
 ];
 
-test('contrato contiene 11 grupos y 93 campos operativos unicos', () => {
+test('contrato contiene 11 grupos y 94 campos operativos unicos', () => {
   assert.deepEqual(Object.keys(constants.GROUPS_COR), EXPECTED_GROUPS);
-  assert.equal(constants.ALL_OPERATIONAL_FIELDS_COR.length, 93);
-  assert.equal(new Set(constants.ALL_OPERATIONAL_FIELDS_COR).size, 93);
+  assert.equal(constants.ALL_OPERATIONAL_FIELDS_COR.length, 94);
+  assert.equal(new Set(constants.ALL_OPERATIONAL_FIELDS_COR).size, 94);
 });
 
 test('campos de sistema no forman parte de captura operativa', () => {
@@ -62,7 +62,7 @@ test('normaliza activo e IDs responsables sin perder marcadores de negocio', () 
   assert.equal(responsables.supervisor_fl, '-');
 });
 
-test('FIX1 backend: contrato expone los 93 campos operativos editables', () => {
+test('FIX1 backend: contrato expone los 94 campos operativos editables', () => {
   const contract = validation.publicContract_cor();
   const proyecto = contract.find(item => item.key === 'proyecto');
   assert.ok(proyecto.editable_fields.includes('id_proyecto'));
@@ -70,7 +70,7 @@ test('FIX1 backend: contrato expone los 93 campos operativos editables', () => {
   const seguimiento = contract.find(item => item.key === 'seguimiento');
   assert.ok(seguimiento.editable_fields.includes('dias_sin_visita'));
   assert.ok(contract.every(item=>item.pending_policy_fields.length===0));
-  assert.equal(contract.reduce((total,item)=>total+item.editable_fields.length,0),93);
+  assert.equal(contract.reduce((total,item)=>total+item.editable_fields.length,0),94);
 });
 
 test('rutas de Fase 1 estan montadas y activadas mediante el Guard de Fase 2', () => {

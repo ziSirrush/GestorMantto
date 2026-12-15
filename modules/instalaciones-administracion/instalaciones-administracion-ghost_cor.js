@@ -50,12 +50,16 @@
     error.code = code;
     return Object.assign(error, meta);
   }
-  function visibleColumns_cor(columns, groups) {
+  function visibleColumns_cor(columns, groups, order=null) {
     const permitted = new Set((groups || [])
       .filter(group => group?.permissions?.can_view === true)
       .flatMap(group => group.fields || []));
     const relAdmin = (groups || []).some(g => g.key === 'responsables' && g.permissions?.can_view === true) &&
       (groups || []).some(g => g.key === 'cliente_contrato' && g.permissions?.can_view === true);
+    if (Array.isArray(order) && order.length) {
+      const present=new Set(columns||[]);
+      return [...new Set(order.filter(field=>present.has(field)&&permitted.has(field)&&(!HIDDEN.has(field)||field==='id_proyecto')))];
+    }
     return [...new Set((columns || []).filter(field =>
       typeof field === 'string' && !HIDDEN.has(field) &&
       (permitted.has(field) || (field === 'rel_admin' && relAdmin))
@@ -116,13 +120,18 @@
     return catalogOptionsHtml_cor(stateCatalogValues_cor(catalog),value,escape);
   }
   function productionStatusValues_cor(catalog){
-    // No reutilizar estatus general ni admitir un catálogo antiguo/incompleto.
-    // El backend publica los seis valores de producción como fuente única.
-    if(!Array.isArray(catalog?.estatus_produccion)||catalog.estatus_produccion.length!==6)return null;
-    return stateCatalogValues_cor({estados:catalog.estatus_produccion});
+    // Priorizar el contrato vigente; conservar lectura del contrato anterior.
+    const list=catalog?.estatus_produccion_v2??catalog?.estatus_produccion;
+    if(!Array.isArray(list)||![4,6].includes(list.length))return null;
+    if(catalog?.estatus_produccion_v2&&list.length!==4)return null;
+    return stateCatalogValues_cor({estados:list});
   }
   function productionStatusOptions_cor(catalog,value,escape){
-    return catalogOptionsHtml_cor(productionStatusValues_cor(catalog),value,escape);
+    const options=productionStatusValues_cor(catalog);
+    const current=String(value??'').trim(),legacy=current&&!options?.some(item=>item.codigo===current);
+    return '<option value=""'+(!current?' selected':'')+'>Sin asignar</option>'+
+      (legacy?'<option value="'+escape(current)+'" selected disabled>'+escape(current)+' (valor anterior)</option>':'')+
+      (options||[]).map(item=>'<option value="'+escape(item.codigo)+'"'+(current===item.codigo?' selected':'')+'>'+escape(item.nombre||item.codigo)+'</option>').join('');
   }
   function validateProductionStatus_cor(value,catalog){
     const options=productionStatusValues_cor(catalog);
@@ -130,20 +139,21 @@
     const v=String(value??'').trim();
     if(!v)return {ok:true,value:null};
     return options.some(item=>item.codigo===v)?{ok:true,value:v}:
-      {ok:false,error:'Selecciona uno de los seis estatus de produccion autorizados.'};
+      {ok:false,error:'Selecciona un estatus de produccion autorizado.'};
   }
-  function isCatalogListField_cor(field){return field==='estado'||field==='estatus_produccion';}
+  function statusValues_cor(catalog){return stateCatalogValues_cor({estados:(catalog?.estatus||[]).filter(item=>STATUS_SET.has(item?.codigo))});}
+  function isCatalogListField_cor(field){return field==='estado'||field==='estatus_produccion'||field==='estatus';}
   function catalogListAvailable_cor(field,catalog){
     return Boolean(field==='estado'?stateCatalogValues_cor(catalog):
-      field==='estatus_produccion'?productionStatusValues_cor(catalog):null);
+      field==='estatus_produccion'?productionStatusValues_cor(catalog):field==='estatus'?statusValues_cor(catalog):null);
   }
   function catalogListOptions_cor(field,catalog,value,escape){
     return field==='estado'?stateOptions_cor(catalog,value,escape):
-      productionStatusOptions_cor(catalog,value,escape);
+      field==='estatus'?catalogOptionsHtml_cor(statusValues_cor(catalog),value,escape):productionStatusOptions_cor(catalog,value,escape);
   }
   function validateCatalogList_cor(field,value,meta,catalog){
     return field==='estado'?validateStateValue_cor(value,meta,catalog):
-      validateProductionStatus_cor(value,catalog);
+      field==='estatus'?(statusValues_cor(catalog)?.some(item=>item.codigo===String(value??'').trim())?{ok:true,value:String(value).trim()}:{ok:false,error:'Selecciona un estatus valido.'}):validateProductionStatus_cor(value,catalog);
   }
   function validateStateValue_cor(value,meta,catalog){
     const v=String(value??'').trim(),options=stateCatalogValues_cor(catalog);
@@ -170,6 +180,7 @@
         ? {ok:true,value:v} : {ok:false,error:'Selecciona iniciales unicas de un usuario activo.'};
     }
     if (!v) return {ok:true,value:null};
+    if (field==='fecha_ccnr' && v==='N/A') return {ok:true,value:v};
     if (kind === 'date') return validCivilDate_cor(v) ? {ok:true,value:v} :
       {ok:false,error:'Fecha invalida. Usa el calendario.'};
     if (kind === 'percent' || kind === 'money') {
@@ -182,6 +193,13 @@
     const maxLength = Number(fieldMeta.max_length) || 20000;
     if (v.length > maxLength) return {ok:false,error:'Texto mayor que el maximo permitido.'};
     return {ok:true,value:v};
+  }
+  function statusProgress_cor(previous,next){
+    const from=STATUS_CODES.indexOf(previous),to=STATUS_CODES.indexOf(next);
+    if(from<0||to<=from)return {};
+    const updates={};
+    for(const [field,boundary] of [['avance_oc',3],['avance_mo',4],['avance_aj',6]])if(from<boundary&&to>=boundary)updates[field]='100%';
+    return updates;
   }
   function payload_cor(field, original, value) {
     if (typeof field !== 'string' || READONLY.has(field)) throw error_cor(
@@ -332,7 +350,7 @@
     const selectedRows = () => [...selected.values()];
     const records = () => Array.isArray(st.records) ? st.records : [];
     const findRecord = id => records().find(row => Number(row.id_ins_fl) === Number(id));
-    const columns = () => visibleColumns_cor(st.tableColumns, groups());
+    const columns = () => visibleColumns_cor(st.tableColumns, groups(),st.contract?.fl_order);
     const ctx = () => currentContext() + '|' + String(st.selectedProject?.project_key || '');
     const validCurrent = (reference,serial) =>
       epoch === serial && ctx() === reference && st.page === 'equipos' &&
@@ -344,7 +362,7 @@
         throw error_cor('Sesion autenticada no disponible.','ADMIN_V2_NO_SESSION');
       return window.ManttoAuth.api(path, Object.assign({method:'GET',cache:'no-store'},options || {}));
     };
-    const title = field => STANDARD_LABELS[field] || label(field);
+    const title = field => st.contract?.field_labels?.[field] || STANDARD_LABELS[field] || label(field);
     // loadTeams_cor() renderiza antes de quitar busy: no bloquear botones en el HTML.
     // beginEdit() y commitActive() validan busy nuevamente al actuar.
     const canEditCell = (field,row) =>
@@ -404,8 +422,13 @@
       const attribute = ' data-iadm-v2-control="1" aria-label="Editar '+esc(title(field))+'"';
       let control;
       if (LIST_FIELDS.has(field)) control = '<select'+attribute+'>'+optionsFor(field,value)+'</select>';
-      else if (kind === 'date') control = '<input'+attribute+' type="date" min="1900-01-01" max="2100-12-31" value="'+
-        esc(isoDate(value) || '')+'">';
+      else if (kind === 'date') {
+        const na=field==='fecha_ccnr'&&stringValue(value)==='N/A';
+        control='<input'+attribute+' type="date" min="1900-01-01" max="2100-12-31" value="'+
+          esc(isoDate(value)||'')+'"'+(na?' disabled':'')+'>'+
+          (field==='fecha_ccnr'?'<label><input type="checkbox" data-iadm-v2-na'+(na?' checked':'')+'> N/A</label>':'')+
+          '<button type="button" class="iadm-cor-btn iadm-cor-btn-compact" data-iadm-v2-clear>Borrar fecha</button>';
+      }
       else if (kind === 'percent' || kind === 'money') control = '<input'+attribute+' type="number" inputmode="decimal" min="0" max="'+
         (kind === 'percent' ? '100' : '9999999999.99')+'" step="0.01" value="'+
         esc(previewNumber(value,kind))+'">';
@@ -414,7 +437,7 @@
       else control = '<input'+attribute+' type="text" maxlength="'+
         Number(m.max_length || 20000)+'" value="'+esc(value ?? '')+'">';
       const raw = stringValue(value);
-      const invalidLegacy = raw && (kind==='date' && !isoDate(value) ||
+      const invalidLegacy = raw && (kind==='date' && !isoDate(value) && !(field==='fecha_ccnr'&&raw==='N/A') ||
         ['percent','money'].includes(kind) && previewNumber(value,kind)==='');
       return '<div class="iadm-cor-ghost-editor iadm-cor-v2-editor">'+
         (entry?.batchSize>=2?'<strong class="iadm-cor-v3-bulk-edit-title">Editar '+entry.batchSize+' equipos</strong>':'')+
@@ -722,7 +745,8 @@
          stringValue(input.value)===stringValue(row[entry.field])){
         active=null;redrawCell(entry.id,entry.field);return true;
       }
-      const parsed = validValue_cor(entry.field,input.value,meta(entry.field),
+      const na=entry.field==='fecha_ccnr'&&input.parentElement?.querySelector('[data-iadm-v2-na]')?.checked;
+      const parsed = validValue_cor(entry.field,na?'N/A':input.value,meta(entry.field),
         isPersonalField_cor(entry.field)?personalCatalog:catalogs);
       if (!parsed.ok) {showError(parsed.error);return false;}
       if (entry.batchSize >= 2) return commitBulk_cor(entry,parsed,input);
@@ -832,6 +856,24 @@
         if (active?.touched || saving) return;
         void beginEdit(button.dataset.iadmGhostId,button.dataset.iadmGhostField);
       },true);
+      rootElement.addEventListener('pointerdown',event=>{
+        if(event.target?.closest?.('[data-iadm-v2-clear]'))event.preventDefault();
+      },true);
+      rootElement.addEventListener('click',event=>{
+        if(st.page!=='equipos'||!active||saving||active.blocked||!event.target?.closest?.('[data-iadm-v2-clear]'))return;
+        event.preventDefault();event.stopImmediatePropagation();
+        const box=event.target.closest('.iadm-cor-v2-editor'),input=box?.querySelector('[data-iadm-v2-control]');
+        if(!input)return;
+        const na=box.querySelector('[data-iadm-v2-na]');if(na)na.checked=false;
+        input.disabled=false;input.value='';active.touched=true;void commitActive();
+      },true);
+      rootElement.addEventListener('change',event=>{
+        if(st.page!=='equipos'||!active||saving||active.blocked||!event.target?.matches?.('[data-iadm-v2-na]'))return;
+        event.stopImmediatePropagation();
+        const input=event.target.closest('.iadm-cor-v2-editor')?.querySelector('[data-iadm-v2-control]');
+        if(!input)return;
+        input.value='';input.disabled=event.target.checked;active.touched=true;void commitActive();
+      },true);
       for (const eventName of ['input','change']) rootElement.addEventListener(eventName,event => {
         if (st.page !== 'equipos' || !active || saving || active.blocked ||
             !event.target?.matches?.('[data-iadm-v2-control]')) return;
@@ -871,7 +913,7 @@
     stateCatalogValues_cor,stateLocation_cor,stateOptions_cor,validateStateValue_cor,
     productionStatusValues_cor,productionStatusOptions_cor,validateProductionStatus_cor,
     isCatalogListField_cor,catalogListAvailable_cor,catalogListOptions_cor,validateCatalogList_cor,
-    validValue_cor,payload_cor,persistVerified_cor,
+    validValue_cor,statusProgress_cor,payload_cor,persistVerified_cor,
     buildMultiPayload_cor,persistVerifiedMulti_cor,MAX_MULTI,
     HIDDEN_FIELDS,DERIVED_FIELDS,STATUS_CODES})};
 });

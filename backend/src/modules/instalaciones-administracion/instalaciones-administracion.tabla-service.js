@@ -22,7 +22,8 @@ function projectTableColumns_cor(contract) {
   const system = (Array.isArray(contract?.system_readonly_fields)
     ? contract.system_readonly_fields : [])
     .filter(field => allowedSystem.has(field) && field !== 'id_ins_fl');
-  return [...new Set(['id_ins_fl', ...visible, ...system])];
+  const order = Array.isArray(contract?.fl_order) ? contract.fl_order.filter(field=>visible.includes(field)) : [];
+  return [...new Set(['id_ins_fl', ...order, ...visible, ...system])];
 }
 
 async function projectEquipmentTable_cor(req, projectKey, query = {}) {

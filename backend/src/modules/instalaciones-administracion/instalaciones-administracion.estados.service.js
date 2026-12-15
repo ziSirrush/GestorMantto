@@ -2,7 +2,10 @@
 
 // Catalogos de captura humana de ins_fl: Estado geográfico y Estatus de producción.
 // Producción tiene su propio catálogo operativo, independiente de estatus (01-SUS a 08-T).
-const PRODUCTION_STATUS_CODES_COR=Object.freeze(["En Bodega","En Produccion","En Sitio","En Transito","Liberando","Sin Produccion"]);
+// Catalogo anterior para los frontends aun no actualizados.
+const LEGACY_PRODUCTION_STATUS_CODES_COR=Object.freeze(["En Bodega","En Produccion","En Sitio","En Transito","Liberando","Sin Produccion"]);
+const PRODUCTION_STATUS_CODES_COR=Object.freeze(["Fabricacion","En Transito","En Sitio","Sin Produccion"]);
+const PRODUCTION_STATUS_LABELS_COR=Object.freeze({"Fabricacion":"Fabricación","En Transito":"En tránsito","En Sitio":"En sitio","Sin Produccion":"Sin producción"});
 async function listEstados_cor(executor) {
   const repository=require('../catalogo-general/catalogo-general.repository');
   const rows=await repository.list(executor,{area:'General',elemento:'Estado Abreviado'});
@@ -40,11 +43,11 @@ function assertProductionStatus_cor(changes,originals=[]){
     if(!value||originals.length&&originals.every(before=>stateValue_cor(before?.estatus_produccion)===value))continue;
     const rules=require('./instalaciones-administracion.auto-rules');
     if(!PRODUCTION_STATUS_CODES_COR.includes(value))throw rules.knownError_cor(400,
-      'INSTALACIONES_ESTATUS_PRODUCCION_INVALIDO','Selecciona uno de los seis estatus de produccion autorizados.',{field:'estatus_produccion'});
+      'INSTALACIONES_ESTATUS_PRODUCCION_INVALIDO','Selecciona uno de los cuatro estatus de produccion autorizados.',{field:'estatus_produccion'});
   }
 }
 async function assertCatalogChanges_cor(executor,changes,originals=[]){
   assertProductionStatus_cor(changes,originals);
   await assertEstados_cor(executor,changes,originals);
 }
-module.exports={PRODUCTION_STATUS_CODES_COR,listEstados_cor,assertEstados_cor,assertProductionStatus_cor,assertCatalogChanges_cor};
+module.exports={PRODUCTION_STATUS_CODES_COR,PRODUCTION_STATUS_LABELS_COR,LEGACY_PRODUCTION_STATUS_CODES_COR,listEstados_cor,assertEstados_cor,assertProductionStatus_cor,assertCatalogChanges_cor};

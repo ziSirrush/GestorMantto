@@ -15,7 +15,7 @@ const DATE_FIELDS_COR = Object.freeze([
   'fecha_inicio_ajuste', 'fecha_fin_ajuste_planeado',
   'fecha_fin_ajuste_modificado', 'fecha_fin_ajuste_real',
   'fecha_reporte_ajuste', 'fecha_protocolo_aceptacion',
-  'fecha_entrega_cliente', 'recepcion_carpeta'
+  'fecha_entrega_cliente', 'recepcion_carpeta', 'condiciones_obra'
 ]);
 // fecha_liberacion_ajuste es TEXTO por acuerdo: admite 'SI' o una fecha.
 const PERCENT_FIELDS_COR = Object.freeze(['avance_oc', 'avance_mo', 'avance_aj']);
@@ -23,7 +23,7 @@ const COST_FIELDS_COR = Object.freeze([
   'presupuesto_mantenimiento_cem', 'costo_mensual_mantenimiento_cem'
 ]);
 const MULTILINE_FIELDS_COR = Object.freeze([
-  'comentarios_fl', 'condiciones_obra', 'evaluacion_subcontrato',
+  'comentarios_fl', 'evaluacion_subcontrato',
   'minuta_interfon', 'pendientes_calidad', 'direccion_proyecto',
   'contacto_cliente_sitio'
 ]);
@@ -64,7 +64,9 @@ function canonicalDecimal_cor(value, field, options) {
 function normalizeEditedFields_cor(changes) {
   const output = {};
   for (const [field, value] of Object.entries(changes || {})) {
-    if (DATE_FIELDS_COR.includes(field)) {
+    if (field === 'fecha_ccnr' && value === 'N/A') {
+      output[field] = 'N/A';
+    } else if (DATE_FIELDS_COR.includes(field)) {
       if (value !== null && !validDate_cor(String(value))) {
         throw validationError_cor(field, `${field} debe tener una fecha valida en formato AAAA-MM-DD.`);
       }
@@ -86,7 +88,7 @@ function normalizeEditedFields_cor(changes) {
 function fieldMeta_cor(field, maxlengths = {}) {
   if (USER_FIELDS_COR.includes(field)) return { kind: 'user' };
   if (field === 'activo') return { kind: 'boolean' };
-  if (DATE_FIELDS_COR.includes(field)) return { kind: 'date', format: 'YYYY-MM-DD' };
+  if (DATE_FIELDS_COR.includes(field)) return { kind: 'date', format: 'YYYY-MM-DD', ...(field === 'fecha_ccnr' ? { allow_na: true } : {}) };
   if (PERCENT_FIELDS_COR.includes(field)) return { kind: 'percent', min: 0, max: 100, precision: 2 };
   if (COST_FIELDS_COR.includes(field)) return { kind: 'money', min: 0, max: 9999999999.99, precision: 2 };
   if (MULTILINE_FIELDS_COR.includes(field)) return { kind: 'textarea', max_length: maxlengths[field] || 20000 };

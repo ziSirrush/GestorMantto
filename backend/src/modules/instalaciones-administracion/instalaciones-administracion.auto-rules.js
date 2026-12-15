@@ -81,6 +81,31 @@ function daysBetween_cor(earlier, later) {
   return Math.round((b-a)/86400000);
 }
 
+// Solo avances individuales: cruzar umbrales completa etapas.
+// Retrocesos, suspension, mismo estatus y cambios masivos preservan porcentajes.
+function statusProgress_cor(previous, next) {
+  const from = STATUS_CODES_COR.indexOf(previous), to = STATUS_CODES_COR.indexOf(next);
+  if (from < 0 || to <= from) return {};
+  const changes = {};
+  for (const [field, boundary] of [['avance_oc',3],['avance_mo',4],['avance_aj',6]]) {
+    if (from < boundary && to >= boundary) changes[field] = '100%';
+  }
+  return changes;
+}
+
+function legacyDerivedEdits_cor(before, changes, individual) {
+  const updates = {...changes};
+  if (Object.hasOwn(changes, 'estatus') && changes.estatus !== before.estatus) {
+    if (individual) Object.assign(updates, statusProgress_cor(before.estatus, changes.estatus));
+    if (Object.hasOwn(STATUS_LABELS_COR, changes.estatus)) updates.estatus_completo = STATUS_LABELS_COR[changes.estatus];
+  }
+  if (Object.hasOwn(changes, 'fecha_ccnr') && changes.fecha_ccnr !== before.fecha_ccnr) {
+    const value = derivedForRow_cor({...before,...updates}, zonedToday_cor());
+    if (Object.hasOwn(value, 'dias_sin_ccnr')) updates.dias_sin_ccnr = value.dias_sin_ccnr;
+  }
+  return updates;
+}
+
 function derivedForRow_cor(row, todayYmd) {
   const today = parseCivilDate_cor(todayYmd);
   if (today.kind !== 'valid') throw new Error('Dia de corte no valido para calculos.');
@@ -135,5 +160,5 @@ module.exports = Object.freeze({
   STATUS_LABELS_COR, STATUS_CODES_COR, AUTO_FIELDS_COR, AUTO_IDS_COR,
   HIDDEN_FIELDS_COR, DIRECT_READONLY_FIELDS_COR, DEPENDENCY_FIELDS_COR,
   TZ_COR, knownError_cor, zonedToday_cor, parseCivilDate_cor,
-  daysBetween_cor, derivedForRow_cor, assertManualFields_cor
+  daysBetween_cor, derivedForRow_cor, statusProgress_cor, legacyDerivedEdits_cor, assertManualFields_cor
 });

@@ -298,11 +298,12 @@ function commonVisitCcnrCodes(row) {
   const codes = [];
   const diasVisita = numberOrNull(row.dias_sin_visita);
   const enSitio = cleanText(row.estatus_produccion) === 'En Sitio';
+  const ccnrNoAplica = String(row.fecha_ccnr ?? '').trim().toUpperCase() === 'N/A';
   const tieneCcnr = !isEmptyMarker(row.fecha_ccnr);
   const diasCcnr = numberOrNull(row.dias_sin_ccnr);
 
-  if (enSitio && !tieneCcnr) codes.push('FALTA_PRIMERA_CCNR');
-  if (enSitio && tieneCcnr && diasCcnr !== null && diasCcnr >= 45) codes.push('ACTUALIZAR_CCNR');
+  if (!ccnrNoAplica && enSitio && !tieneCcnr) codes.push('FALTA_PRIMERA_CCNR');
+  if (!ccnrNoAplica && enSitio && tieneCcnr && diasCcnr !== null && diasCcnr >= 45) codes.push('ACTUALIZAR_CCNR');
   if (diasVisita !== null && diasVisita >= 45) codes.push('REQUIERE_VISITA');
 
   return { codes, diasVisita };

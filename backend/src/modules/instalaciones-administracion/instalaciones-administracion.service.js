@@ -15,6 +15,7 @@ const auditService = require('./instalaciones-administracion.audit-service');
 const estadosCatalog_cor = require('./instalaciones-administracion.estados.service');
 const {
   GROUPS_COR,
+  FL_ORDER_COR, FL_LABELS_COR,
   SYSTEM_READONLY_FIELDS_COR,
   POLICY_PENDING_FIELDS_COR,
   DERIVED_POLICY_PENDING_FIELDS_COR,
@@ -185,6 +186,8 @@ async function getContract_cor(req) {
     full_edit_permission: FULL_EDIT_PERMISSION_COR,
     full_edit_required: true,
     groups,
+    fl_order: FL_ORDER_COR,
+    field_labels: FL_LABELS_COR,
     field_meta: fieldMeta,
     system_readonly_fields: [...SYSTEM_READONLY_FIELDS_COR],
     pending_policy_fields: [...POLICY_PENDING_FIELDS_COR],
@@ -275,6 +278,15 @@ function expectedValues_cor(body, changes) {
   return selected;
 }
 
+async function auditActualGroups_cor(req, connection, id, before, after, changes) {
+  for (const [group, definition] of Object.entries(GROUPS_COR)) {
+    const own = Object.fromEntries(Object.entries(changes).filter(([field])=>definition.fields.includes(field)));
+    if (Object.keys(own).length) await auditService.recordGroupUpdate_cor(req, {
+      executor: connection, id_ins_fl: id, group, before, after, changes: own
+    });
+  }
+}
+
 async function updateGroup_cor(req, idValue, groupKey, body = {}) {
   const id = positiveId_cor(idValue);
   if (!GROUPS_COR[groupKey]) {
@@ -298,14 +310,7 @@ async function updateGroup_cor(req, idValue, groupKey, body = {}) {
     changes,
     expected,
     beforeCommit: async ({ connection, before, after, changes: actualChanges }) => {
-      await auditService.recordGroupUpdate_cor(req, {
-        executor: connection,
-        id_ins_fl: id,
-        group: groupKey,
-        before,
-        after,
-        changes: actualChanges
-      });
+      await auditActualGroups_cor(req, connection, id, before, after, actualChanges);
     }
   });
 
@@ -409,20 +414,7 @@ async function updateDetail_cor(req, idValue, body = {}, options = {}) {
     beforeCommit: async ({connection, before, after, changes: actualChanges}) => {
       // INSERTs de auditoria en la MISMA conexion que UPDATE. Si cualquiera
       // falla, el repositorio ejecuta ROLLBACK de datos y auditorias.
-      for (const groupKey of groupKeys) {
-        const own = {};
-        for (const field of payload.selected[groupKey].fields) {
-          if (Object.prototype.hasOwnProperty.call(actualChanges, field)) {
-            own[field] = actualChanges[field];
-          }
-        }
-        if (Object.keys(own).length) {
-          await auditService.recordGroupUpdate_cor(req, {
-            executor: connection, id_ins_fl: id, group: groupKey,
-            before, after, changes: own
-          });
-        }
-      }
+      await auditActualGroups_cor(req, connection, id, before, after, actualChanges);
     }
   });
 
@@ -434,7 +426,7 @@ async function updateDetail_cor(req, idValue, body = {}, options = {}) {
     await reconciliadorInt9.notifySaved(id,Object.keys(result.changes||{}));
     await montajeInt9.notifySaved(id,Object.keys(result.changes||{}));
   }
-  const changedGroups = groupKeys.filter(key => payload.selected[key].fields.some(field => (
+  const changedGroups = Object.keys(GROUPS_COR).filter(key => GROUPS_COR[key].fields.some(field => (
     Object.prototype.hasOwnProperty.call(result.changes || {}, field)
   )));
   return {
@@ -621,20 +613,7 @@ async function updateMulti_cor(req, projectKey, body = {}) {
     changes: payload.changes,
     expectedById: payload.expectedById,
     beforeCommit: async ({ connection, id, before, after, changes }) => {
-      for (const [groupKey, fields] of Object.entries(payload.selected)) {
-        const actual = Object.fromEntries(fields
-          .filter(field => Object.prototype.hasOwnProperty.call(changes, field))
-          .map(field => [field, changes[field]]));
-        if (!Object.keys(actual).length) continue;
-        await auditService.recordGroupUpdate_cor(req, {
-          executor: connection,
-          id_ins_fl: id,
-          group: groupKey,
-          before,
-          after,
-          changes: actual
-        });
-      }
+      await auditActualGroups_cor(req, connection, id, before, after, changes);
     }
   });
   if(results.changed){

@@ -84,7 +84,8 @@ check(calls.length===n,'Sin cambio real no consulta ni bloquea historico');
 await states.assertCatalogChanges_cor(executor,[{estado:'CDMX',estatus_produccion:'En Sitio'},{estado:'EDOMEX',estatus_produccion:'En Transito'}]);
 check(calls.length===n+1,'Una lectura por lote');
 n=calls.length;
-check(equal(states.PRODUCTION_STATUS_CODES_COR,catalog.estatus_produccion.map(x=>x.codigo)),'Fuente unica de seis estatus');
+check(equal(states.PRODUCTION_STATUS_CODES_COR,['Fabricacion','En Transito','En Sitio','Sin Produccion']),'Fuente unica de cuatro estatus');
+check(equal(h.productionStatusValues_cor({estatus_produccion:catalog.estatus_produccion,estatus_produccion_v2:states.PRODUCTION_STATUS_CODES_COR.map(codigo=>({codigo,nombre:codigo}))}).map(x=>x.codigo),states.PRODUCTION_STATUS_CODES_COR),'Contrato nuevo prioriza cuatro opciones');
 for(const value of states.PRODUCTION_STATUS_CODES_COR)await states.assertCatalogChanges_cor(executor,{estatus_produccion:value});
 await states.assertCatalogChanges_cor(executor,{estatus_produccion:null});
 await states.assertCatalogChanges_cor(executor,{estatus_produccion:'04-M'},[{estatus_produccion:'04-M'}]);
@@ -116,7 +117,7 @@ const dependencies={
 };
 new Function('require','module',auto)(name=>{if(!Object.hasOwn(dependencies,name))throw Error(name);return dependencies[name];},autoModule);
 const response=await autoModule.exports.getEditCatalogs_cor({contextUser:{id_SB:1}});
-check(permissions.length===1&&equal(response.estatus,catalog.estatus)&&equal(response.estatus_produccion,catalog.estatus_produccion)&&equal(response.estados,catalog.estados),'Endpoint devuelve ambos catalogos separados y conserva guard');
+check(permissions.length===1&&equal(response.estatus,catalog.estatus)&&equal(response.estatus_produccion,catalog.estatus_produccion)&&equal(response.estatus_produccion_v2.map(x=>x.codigo),states.PRODUCTION_STATUS_CODES_COR)&&equal(response.estados,catalog.estados),'Endpoint devuelve ambos catalogos separados y conserva guard');
 entries=[];
 rejected=false;try{await states.assertCatalogChanges_cor(executor,{estado:'CDMX'});}catch(e){rejected=e.code==='INSTALACIONES_ESTADOS_CATALOGO_NO_DISPONIBLE'&&e.statusCode===503;}
 check(rejected,'Backend falla cerrado si no hay estados');

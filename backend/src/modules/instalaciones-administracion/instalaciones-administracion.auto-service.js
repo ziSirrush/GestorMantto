@@ -132,8 +132,9 @@ async function adminForSales_cor(connection, idAsesor, previousAdminId) {
   return result;
 }
 
-async function rowChanges_cor(connection,before,field,value,today,isHumanCreated=false) {
+async function rowChanges_cor(connection,before,field,value,today,isHumanCreated=false,individual=true) {
   const updates = {[field]:value};
+  if (individual && field==='estatus') Object.assign(updates,rules.statusProgress_cor(before.estatus,value));
   if (field==='vendedor') {
     const user=await exactUserByInitials_cor(connection,field,value);
     updates.vendedor=user?.initials ?? null;
@@ -174,13 +175,13 @@ function sqlError_cor(error) {
   return error;
 }
 
-async function persistOne_cor(req,connection,id,before,field,value,today) {
+async function persistOne_cor(req,connection,id,before,field,value,today,individual=true) {
   const isHuman=(await newRowOrigin.humanCreatedIdsCor(connection,[before])).has(Number(id));
   if (isHuman && newRowPersist.PERSISTED_FIELDS_COR.includes(field)) {
     throw rules.knownError_cor(400,'INSTALACIONES_ADMIN_ALTA_CALCULADO_SOLO_LECTURA',
       'El campo calculado del equipo nuevo no permite captura manual.');
   }
-  const changes=await rowChanges_cor(connection,before,field,value,today,isHuman);
+  const changes=await rowChanges_cor(connection,before,field,value,today,isHuman,individual);
   if (!Object.keys(changes).length) return {id_ins_fl:id,changed:false,changed_fields:[]};
   const assignments=Object.keys(changes).map(f=>`\`${f}\`=?`).join(', ');
   try {
@@ -269,7 +270,7 @@ async function updateDirectMulti_cor(req,projectKey,body) {
       await estadosCatalog_cor.assertCatalogChanges_cor(connection,{[field]:value},[...originalRows.values()]);
     const records=[];
     for (const id of ids) {
-      records.push(await persistOne_cor(req,connection,id,originalRows.get(id),field,value,today));
+      records.push(await persistOne_cor(req,connection,id,originalRows.get(id),field,value,today,false));
     }
     await connection.commit();started=false;
     return {selected:ids.length,updated:records.filter(x=>x.changed).length,
@@ -299,7 +300,8 @@ async function getEditCatalogs_cor(req) {
       nombre:String(u.nombre||'').trim()||null,correo:String(u.correo||'').trim()||null}));
   return {
     estatus: rules.STATUS_CODES_COR.map(codigo=>({codigo,nombre:rules.STATUS_LABELS_COR[codigo]})),
-    estatus_produccion: estadosCatalog_cor.PRODUCTION_STATUS_CODES_COR.map(codigo=>({codigo,nombre:codigo})),
+    estatus_produccion: estadosCatalog_cor.LEGACY_PRODUCTION_STATUS_CODES_COR.map(codigo=>({codigo,nombre:codigo})),
+    estatus_produccion_v2: estadosCatalog_cor.PRODUCTION_STATUS_CODES_COR.map(codigo=>({codigo,nombre:estadosCatalog_cor.PRODUCTION_STATUS_LABELS_COR[codigo]})),
     vendedores:options('Ventas'),supervisores:options('Instalaciones'),
     estados:await estadosCatalog_cor.listEstados_cor(db),
     reglas:{max_equipos_por_lote:MAX_MULTI_COR, solo_una_celda:true,

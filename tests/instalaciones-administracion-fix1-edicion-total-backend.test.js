@@ -35,14 +35,14 @@ function withMocks(filename, stubs) {
 const ACCESS = 'INSTALACIONES_ADMINISTRACION_ACCESO_VISUAL_MODULO.ACCESO_VISUAL';
 const EDIT = 'INSTALACIONES_ADMINISTRACION_ACCESO_VISUAL_MODULO.EDITAR';
 
-test('FIX1: 11 grupos y 93 campos operativos editables; identificadores tecnicos intactos', () => {
+test('FIX1: 11 grupos y 94 campos operativos editables; identificadores tecnicos intactos', () => {
   assert.equal(constants.ACCESS_PERMISSION_COR, ACCESS);
   assert.equal(constants.FULL_EDIT_PERMISSION_COR, EDIT);
   assert.equal(Object.keys(constants.GROUPS_COR).length, 11);
-  assert.equal(constants.ALL_OPERATIONAL_FIELDS_COR.length, 93);
-  assert.equal(new Set(constants.ALL_OPERATIONAL_FIELDS_COR).size, 93);
+  assert.equal(constants.ALL_OPERATIONAL_FIELDS_COR.length, 94);
+  assert.equal(new Set(constants.ALL_OPERATIONAL_FIELDS_COR).size, 94);
   const contract = validation.publicContract_cor();
-  assert.equal(contract.reduce((acc, group) => acc + group.editable_fields.length, 0), 93);
+  assert.equal(contract.reduce((acc, group) => acc + group.editable_fields.length, 0), 94);
   assert.ok(contract.every(group => group.pending_policy_fields.length === 0));
   assert.deepEqual(constants.SYSTEM_READONLY_FIELDS_COR, ['id_ins_fl', 'created_at', 'updated_at']);
   for (const f of constants.SYSTEM_READONLY_FIELDS_COR) {
@@ -149,13 +149,13 @@ function fixture() {
   return {service,req,row,checks,audits,writes, allow: f => {allowed=f;}};
 }
 
-test('FIX1: contrato resuelve permisos de modulo solo 2 veces y expone 93 editables', async () => {
+test('FIX1: contrato resuelve permisos de modulo solo 2 veces y expone 94 editables', async () => {
   const {service,req,checks} = fixture();
   const contract=await service.getContract_cor(req);
   assert.equal(checks.length,2);
   assert.deepEqual(new Set(checks),new Set([ACCESS,EDIT]));
   assert.equal(contract.groups.length,11);
-  assert.equal(contract.groups.reduce((a,g)=>a+g.editable_fields.length,0),93);
+  assert.equal(contract.groups.reduce((a,g)=>a+g.editable_fields.length,0),94);
   assert.ok(contract.groups.every(g=>g.permissions.can_edit&&g.permissions.can_view));
   assert.equal(contract.full_edit_permission,EDIT);
   assert.deepEqual(contract.system_readonly_fields,['id_ins_fl','created_at','updated_at']);

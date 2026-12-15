@@ -107,9 +107,10 @@
     const rel = groups.some(g=>g.key==='responsables') && groups.some(g=>g.key==='cliente_contrato');
     const provided = rel ? [...all,'rel_admin'] : all;
     if (typeof ghostHelpers?.visibleColumns_cor === 'function') {
-      return ghostHelpers.visibleColumns_cor(provided, groups);
+      return ghostHelpers.visibleColumns_cor(provided, groups,contract?.fl_order);
     }
     const canSee = new Set(all);
+    if(Array.isArray(contract?.fl_order)&&contract.fl_order.length)return [...new Set(contract.fl_order.filter(field=>canSee.has(field)))];
     return [...new Set(provided.filter(f => ![
       'id_ins_fl','id_proyecto','id_sup','id_asesor','id_admin',
       'activo','created_at','updated_at'
@@ -153,6 +154,8 @@
       if (value.length>100) return {ok:false,error:'PP NS excede 100 caracteres.'};
       return {ok:true,value:value||null};
     }
+    if(field==='estatus'&&!value)return {ok:true,value:null};
+    if(field==='fecha_ccnr'&&value==='N/A')return {ok:true,value:'N/A'};
     if(states?.isCatalogListField_cor(field))return states.validateCatalogList_cor(field,value,meta,catalogs);
     if (!value) return {ok:true,value:null};
     if (ENUM_OPTIONS[field]) {
@@ -248,6 +251,7 @@
     const formulaEngine=()=>env.ManttoInstalacionesAltasFormulas_cor||null;
     const meta=field=>contract?.field_meta?.[field]||{kind:'text',max_length:20000};
     const allFields=()=>visibleFields(contract,helpers());
+    const columnLabel=field=>contract?.field_labels?.[field]||label(field);
     const canUse=()=>authIdentity()!=='NO_SESSION' && !viewing() && canCapture(contract);
     const rowById=id=>rows.find(row=>row.draft_id===Number(id));
 
@@ -282,9 +286,12 @@
         const edit=current,row=rowById(edit.id);
         const input=host?.querySelector('[data-iadm-altas-row="'+edit.id+'"] [data-iadm-altas-editor-field="'+edit.field+'"]');
         if(row&&input&&editable(edit.field)){
-          const rawValue=typeof input.value==='string'?input.value:trimmed(input.value);
-          if(rawValue==='')delete row.values[edit.field];else row.values[edit.field]=rawValue;
-          applyAutomaticFields(row,edit.field,rawValue||null);
+          const previous=row.values[edit.field],na=edit.field==='fecha_ccnr'&&input.parentElement?.querySelector('[data-iadm-altas-na]')?.checked;
+          const rawValue=na?'N/A':typeof input.value==='string'?input.value:trimmed(input.value);
+          if(meta(edit.field).kind!=='date'||edit.touched||rawValue||!previous){
+            if(rawValue==='')delete row.values[edit.field];else row.values[edit.field]=rawValue;
+            applyAutomaticFields(row,edit.field,rawValue||null,previous);
+          }
         }
       }
       await draftWrite.catch(()=>null);
@@ -312,8 +319,9 @@
       if(!storage?.deleteFormDraft||!ctx)return false;
       try{await storage.deleteFormDraft(ctx,DRAFT_KEY);return true;}catch(e){console.warn('[Instalaciones Altas] No fue posible eliminar el borrador local.',e);return false;}
     }
-    function applyAutomaticFields(row,field,value){
+    function applyAutomaticFields(row,field,value,previous){
       if(!row)return;
+      if(field==='estatus')Object.assign(row.values,helpers().statusProgress_cor?.(previous,value)||{});
       if(field==='supervisor_fl'){
         const auto=supervisorAutofillCor(value,catalogs);
         for(const key of ['supervisor_nombre','correo_supervisor']){
@@ -532,7 +540,13 @@
       let input;
       if(LIST_FIELDS.has(field))input='<select'+attrs+'>'+optionsFor(field,value)+'</select>';
       else if(ENUM_OPTIONS[field])input='<select'+attrs+'>'+enumOptionsFor(field,value)+'</select>';
-      else if(kind==='date')input='<input'+attrs+' type="date" min="1900-01-01" max="2100-12-31" value="'+escape(value||'')+'">';
+      else if(kind==='date'){
+        const na=field==='fecha_ccnr'&&trimmed(value)==='N/A',iso=helpers().validCivilDate_cor?.(trimmed(value))?trimmed(value):'';
+        input='<input'+attrs+' type="date" min="1900-01-01" max="2100-12-31" value="'+escape(iso)+'"'+(na?' disabled':'')+'>'+
+          (field==='fecha_ccnr'?'<label><input type="checkbox" data-iadm-altas-na'+(na?' checked':'')+'> N/A</label>':'')+
+          '<button type="button" class="iadm-cor-btn iadm-cor-btn-compact" data-iadm-altas-date-clear>Borrar fecha</button>'+
+          (value&&!iso&&!na?'<small>Valor anterior: '+escape(value)+'</small>':'');
+      }
       else if(kind==='money'||kind==='percent')input='<input'+attrs+' type="number" min="0" max="'+
         (kind==='percent'?100:9999999999.99)+'" step="0.01" value="'+escape(trimmed(value).replace(/%$/,''))+'">';
       else if(kind==='textarea')input='<textarea'+attrs+' maxlength="'+Number(config.max_length||20000)+'" rows="2">'+escape(value||'')+'</textarea>';
@@ -580,19 +594,20 @@
       }else calcError='El motor de formulas Fase 3 no esta cargado.';
       // Las 89 columnas historicas permanecen iguales; PP NS es una columna
       // de identidad adicional, porque el Ghost de edicion lo oculta.
-      const header='<th scope="col" class="iadm-cor-altas-row-head">Fila</th><th scope="col">PP NS *</th>'+columns.map(x=>
-        '<th scope="col">'+escape(label(x))+'</th>').join('');
+      const ordered=Array.isArray(contract?.fl_order)&&contract.fl_order.length;
+      const header='<th scope="col" class="iadm-cor-altas-row-head">Fila</th>'+(ordered?'':'<th scope="col">PP NS *</th>')+columns.map(x=>
+        '<th scope="col">'+escape(columnLabel(x))+(x==='id_proyecto'?' *':'')+'</th>').join('');
       const body=rows.map((row,index)=>'<tr data-iadm-altas-row="'+row.draft_id+'">'+
         '<td class="iadm-cor-altas-row-head"><strong>'+String(index+1)+'</strong><div class="iadm-cor-altas-row-actions">'+
         '<button class="iadm-cor-btn iadm-cor-btn-compact" type="button" data-iadm-altas-duplicate="'+row.draft_id+'" '+
         'aria-label="Duplicar fila '+String(index+1)+' sin PH NS ni Referencia en sitio" '+
         (rows.length>=MAX?'disabled':'')+'>Duplicar</button>'+
         '<button class="iadm-cor-btn iadm-cor-btn-compact" type="button" data-iadm-altas-remove="'+row.draft_id+'" '+
-        (rows.length===1?'disabled':'')+'>Quitar</button></div></td>'+cell(row,'id_proyecto',previews.get(row.draft_id))+
+        (rows.length===1?'disabled':'')+'>Quitar</button></div></td>'+(ordered?'':cell(row,'id_proyecto',previews.get(row.draft_id)))+
         columns.map(field=>cell(row,field,previews.get(row.draft_id))).join('')+'</tr>').join('');
       container.innerHTML='<table class="iadm-cor-matrix"><thead><tr>'+header+'</tr></thead><tbody>'+body+'</tbody></table>';
       const count=node('iadm-cor-altas-count');if(count)count.textContent=rows.length+' de '+MAX+
-        ' equipos · '+columns.length+' columnas del modulo + PP NS';
+        ' equipos · '+columns.length+' columnas del modulo'+(ordered?'':' + PP NS');
       const add=node('iadm-cor-altas-add');if(add)add.disabled=rows.length>=MAX||saving;
       const clear=node('iadm-cor-altas-clear');if(clear)clear.disabled=saving;
       const back=node('iadm-cor-altas-back');if(back)back.disabled=saving;
@@ -632,7 +647,7 @@
         }catch(e){if(valid()){error=e.message||'No fue posible consultar personal.';render();}return;}
       }
       if(!valid())return;
-      current={id:Number(id),field};error='';render();
+      current={id:Number(id),field,touched:false};error='';render();
     }
     function commitCurrent() {
       if(!current)return true;
@@ -645,14 +660,19 @@
       if((PERSONAL_FIELDS.has(field)||states?.isCatalogListField_cor(field))&&trimmed(input.value)===trimmed(row.values[field])){
         current=null;error='';render();return true;
       }
-      const normalized=validateDraftCell(field,input.value,meta(field),catalogs,helpers());
+      const previous=row.values[field];
+      const na=field==='fecha_ccnr'&&input.parentElement?.querySelector('[data-iadm-altas-na]')?.checked;
+      if(meta(field).kind==='date'&&!currentEdit.touched&&!input.value&&!na&&previous){
+        current=null;error='';render();return true;
+      }
+      const normalized=validateDraftCell(field,na?'N/A':input.value,meta(field),catalogs,helpers());
       if(!normalized.ok){
         const msg=input.parentElement?.querySelector('[data-iadm-altas-error]');
         if(msg){msg.textContent=normalized.error;msg.hidden=false;}
         input.setAttribute('aria-invalid','true');error=normalized.error;return false;
       }
       if(normalized.value===null)delete row.values[field];else row.values[field]=normalized.value;
-      applyAutomaticFields(row,field,normalized.value);
+      applyAutomaticFields(row,field,normalized.value,previous);
       current=null;error='';scheduleDraftPersist();render();return true;
     }
     async function saveBatch() {
@@ -728,6 +748,10 @@
       if(target.closest('#iadm-cor-altas-back, #iadm-cor-altas-cancel')){
         event.preventDefault();void confirmLeave();return;}
       if(uncertain){event.preventDefault();return;}
+      if(current&&target.closest('[data-iadm-altas-date-clear]')){
+        event.preventDefault();const box=target.closest('.iadm-cor-ghost-editor'),input=box?.querySelector('[data-iadm-altas-editor]');
+        if(input){const na=box.querySelector('[data-iadm-altas-na]');if(na)na.checked=false;input.disabled=false;input.value='';current.touched=true;commitCurrent();}return;
+      }
       if(target.closest('#iadm-cor-altas-add')){event.preventDefault();if(current&&!commitCurrent())return;
         if(rows.length<MAX){rows.push(createRow(++seq,prefillValues));scheduleDraftPersist();render();}return;}
       if(target.closest('#iadm-cor-altas-clear')){event.preventDefault();if(!env.confirm('¿Eliminar todos los borradores de equipos nuevos?'))return;
@@ -746,8 +770,15 @@
       if(edit){event.preventDefault();beginEdit(edit.dataset.iadmAltasId,edit.dataset.iadmAltasField);}
     }
     function onChange(event) {
-      if(visible && current && event.target?.matches?.('[data-iadm-altas-editor]') &&
-          (LIST_FIELDS.has(current.field)||ENUM_OPTIONS[current.field]||meta(current.field).kind==='date'))commitCurrent();
+      if(!visible||!current)return;
+      if(event.target?.matches?.('[data-iadm-altas-na]')){
+        const input=event.target.closest('.iadm-cor-ghost-editor')?.querySelector('[data-iadm-altas-editor]');
+        if(input){input.value='';input.disabled=event.target.checked;current.touched=true;commitCurrent();}return;
+      }
+      if(event.target?.matches?.('[data-iadm-altas-editor]')){
+        current.touched=true;
+        if(LIST_FIELDS.has(current.field)||ENUM_OPTIONS[current.field]||meta(current.field).kind==='date')commitCurrent();
+      }
     }
     function onKeyDown(event) {
       if(!visible || !current || !event.target?.matches?.('[data-iadm-altas-editor]'))return;
@@ -758,6 +789,7 @@
     }
     function onFocusOut(event) {
       if(!visible || !current || !event.target?.matches?.('[data-iadm-altas-editor]'))return;
+      if(event.relatedTarget?.closest?.('[data-iadm-altas-na],[data-iadm-altas-date-clear]'))return;
       // El cambio de foco puede producirse al clicar sobre Agregar/Cancelar:
       // el editor confirma el borrador, pero NUNCA crea registros en MySQL.
       const {id, field}=current;

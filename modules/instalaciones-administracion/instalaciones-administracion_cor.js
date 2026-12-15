@@ -9,7 +9,7 @@
   // [Aster | 2026-10-09 | ASTER-MG | FIX_INSTALACIONES_ADMINISTRACION_EDICION_FANTASMA_V001]
   // [Aster | 2026-10-09 | ASTER-MG | FIX_2_INSTALACIONES_ADMINISTRACION_AUTOGUARDADO_V001]
   // [Aster | 2026-10-09 | ASTER-MG | FIX_3_INSTALACIONES_ADMINISTRACION_INTEGRACION_QA_AUTOGUARDADO_V001]
-  const VERSION_COR='20261013-admin-integral-fix-v001';
+  const VERSION_COR='20261215-admin-fl-v001';
   const ROOT='/api/instalaciones/administracion';
   const USER_IDS=new Set(['id_sup','id_asesor','id_admin']);
   const LABELS={
@@ -36,7 +36,7 @@
   const esc=value=>String(value==null?'':value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
   const has=(x,k)=>Object.prototype.hasOwnProperty.call(x||{},k);
   const view=()=>$('view-instalaciones-administracion');
-  const label=f=>LABELS[f]||f.replace(/_/g,' ').replace(/^./,s=>s.toUpperCase());
+  const label=f=>st.contract?.field_labels?.[f]||LABELS[f]||f.replace(/_/g,' ').replace(/^./,s=>s.toUpperCase());
   const meta=f=>st.contract?.field_meta?.[f]||{kind:'text',max_length:20000};
   const groups=()=>Array.isArray(st.contract?.groups)?st.contract.groups.filter(g=>g?.permissions?.can_view===true):[];
   const canEdit=g=>Boolean(g?.permissions?.can_edit)&&!Boolean(window.ManttoAuth?.isViewingAs?.());
@@ -457,9 +457,11 @@
     else if(kind==='boolean')control='<select'+attr+'><option value="1"'+(Number(original)!==0?' selected':'')+'>Activo</option><option value="0"'+(Number(original)===0?' selected':'')+'>Inactivo</option></select>';
     else if(kind==='date'){
       const iso=isoDate(original);
-      control='<input type="date"'+attr+' value="'+esc(iso)+'" min="1900-01-01" max="2100-12-31">';
+      const na=f==='fecha_ccnr'&&val==='N/A';
+      control='<input type="date"'+attr+' value="'+esc(iso)+'" min="1900-01-01" max="2100-12-31"'+(na?' disabled':'')+'>'+
+        (f==='fecha_ccnr'?'<label><input type="checkbox" id="iadm-cor-ccnr-na" data-ccnr-na'+(na?' checked':'')+'> N/A</label>':'');
       help='Fecha visible DD/MM/AAAA; almacenamiento AAAA-MM-DD.';
-      if(val&&!iso)legacy=val;
+      if(val&&!iso&&!na)legacy=val;
     }else if(kind==='percent'||kind==='money'){
       const n=previewNumber(original,kind);
       control='<input type="number"'+attr+' min="0" max="'+(kind==='percent'?'100':'9999999999.99')+'" step="0.01" inputmode="decimal" value="'+esc(n)+'">';
@@ -513,7 +515,17 @@
     const host=$('iadm-cor-groups');if(!host)return;
     const visible=groups();
     if(!visible.length){host.innerHTML='<div class="iadm-cor-empty-state">Tu usuario no tiene secciones visibles.</div>';return;}
-    const sections=visible.map((g,index)=>detailGroup_cor(g,index===0)).join('');
+    const order=st.contract?.fl_order;
+    const sections=Array.isArray(order)&&order.length
+      ? '<div class="iadm-cor-form-fields">'+order.map(f=>{
+          const g=visible.find(group=>(group.fields||[]).includes(f));
+          if(!g)return '';
+          return '<div data-detail-group="'+esc(g.key)+'">'+(st.editingDetail&&canEdit(g)?formField(f,(g.editable_fields||[]).includes(f)):'<div class="iadm-cor-form-field"><label>'+esc(label(f))+'</label><span class="iadm-cor-static">'+esc(display(f,st.selectedRecord?.[f]))+'</span></div>')+'</div>';
+        }).join('')+'</div>'+visible.map(g=>{
+          const internal=(g.fields||[]).filter(f=>!order.includes(f));
+          return internal.length?detailGroup_cor({...g,fields:internal},false):'';
+        }).join('')
+      : visible.map((g,index)=>detailGroup_cor(g,index===0)).join('');
     if(!st.editingDetail){host.innerHTML='<div class="iadm-cor-detail-groups">'+sections+'</div>';return;}
     // Sin boton Editar ni Guardar. El formulario evita un submit implicito
     // por Enter, y el evento delegado controla commits individuales.
@@ -557,6 +569,7 @@
   function readControl(f,inputPrefix='iadm-cor-input-'){
     const input=$(inputPrefix+f);if(!input)return {ok:false,error:'Falta el campo.'};
     const kind=meta(f).kind||'text',v=raw(input.value);
+    if(f==='fecha_ccnr'&&$(inputPrefix==='iadm-cor-bulk-input-'?'iadm-cor-bulk-ccnr-na':'iadm-cor-ccnr-na')?.checked)return {ok:true,value:'N/A'};
     if(isCatalogListField_cor(f)){
       if(inputPrefix==='iadm-cor-input-'&&raw(st.autoOriginal.get(f))===v)return {ok:true,value:v||null};
       return personnelHelpers.validateCatalogList_cor(f,v,meta(f),st.editCatalog);
@@ -772,6 +785,7 @@
     if(isCatalogListField_cor(field))input.innerHTML=listOptionsFor_cor(field,value);
     else if(isPersonalField_cor(field))input.innerHTML=personalInputOptions_cor(field,value);
     else input.value=autoInputValue_cor(field,value);
+    if(field==='fecha_ccnr'){const check=$('iadm-cor-ccnr-na');if(check){check.checked=raw(value)==='N/A';input.disabled=check.checked;}}
   }
   async function loadUsers(){
     if(Array.isArray(st.users))return st.users;
@@ -852,7 +866,7 @@
   }
   function queueAutoSave_cor(field){
     const group=editableGroupOfField_cor(field),input=$('iadm-cor-input-'+field);
-    if(!group||!input||input.disabled)return;
+    if(!group||!input||(input.disabled&&!(field==='fecha_ccnr'&&$('iadm-cor-ccnr-na')?.checked)))return;
     // focusout sin input/change NO es intencion de escritura. Especialmente
     // importante con fechas/numeros historicos que el browser no representa.
     if(!st.touched.has(field)){
@@ -1094,7 +1108,9 @@
     else if(kind==='user')control='<select'+attr+'>'+userOptions(null)+'</select>';
     else if(kind==='boolean')control='<select'+attr+'><option value="">Selecciona un valor</option><option value="1">Activo</option><option value="0">Inactivo</option></select>';
     else if(kind==='date'){
-      control='<input type="date"'+attr+' min="1900-01-01" max="2100-12-31">';
+      control='<input type="date"'+attr+' min="1900-01-01" max="2100-12-31">'+
+        (f==='fecha_ccnr'?'<label><input type="checkbox" id="iadm-cor-bulk-ccnr-na" data-bulk-ccnr-na disabled> N/A</label>':'')+
+        '<button type="button" class="iadm-cor-btn iadm-cor-btn-compact" data-bulk-date-clear="'+esc(f)+'">Borrar fecha</button>';
       help='Fecha: DD/MM/AAAA en pantalla; valor guardado AAAA-MM-DD. Vaciar = eliminar.';
     }else if(kind==='percent'||kind==='money'){
       control='<input type="number"'+attr+' min="0" max="'+(kind==='percent'?'100':'9999999999.99')+'" step="0.01" inputmode="decimal">';
@@ -1119,9 +1135,10 @@
     const editable=editableBulkGroups_cor();
     host.innerHTML='<form id="iadm-cor-bulk-form" class="iadm-cor-form" novalidate>'+ 
       (st.bulkConflict?'<div class="iadm-cor-form-hint">Conflicto detectado. Cancela y vuelve a abrir para obtener datos actuales; no se reintenta automaticamente.</div>':'')+
+      (st.contract?.fl_order?.length?'<div class="iadm-cor-form-fields">'+st.contract.fl_order.filter(f=>editable.some(g=>(g.editable_fields||[]).includes(f))).map(bulkField_cor).join('')+'</div>':
       editable.map((g,index)=>'<details class="iadm-cor-group iadm-cor-detail-section"'+(index===0?' open':'')+'>'+ 
         '<summary>'+esc(g.label||g.key)+'</summary>'+ 
-        '<div class="iadm-cor-form-fields">'+(g.editable_fields||[]).map(bulkField_cor).join('')+'</div></details>').join('')+
+        '<div class="iadm-cor-form-fields">'+(g.editable_fields||[]).map(bulkField_cor).join('')+'</div></details>').join(''))+
       '<div class="iadm-cor-form-footer iadm-cor-detail-footer"><span class="iadm-cor-form-count" id="iadm-cor-bulk-form-count">Marca los campos a modificar</span>'+ 
       '<div class="iadm-cor-form-actions"><button class="iadm-cor-btn" type="button" data-bulk-action="cancel">Cancelar</button>'+ 
       '<button class="iadm-cor-btn iadm-cor-btn-primary" type="submit" id="iadm-cor-bulk-save" disabled>Revisar y guardar lote</button></div></div></form>';
@@ -1171,6 +1188,7 @@
       for(const f of g.editable_fields||[]){
         const apply=st.bulkTouched.has(f),input=$('iadm-cor-bulk-input-'+f);
         if(input)input.disabled=!apply||st.loading||st.saving||(isPersonalField_cor(f)&&!personnelAvailable_cor(f))||(isCatalogListField_cor(f)&&!listAvailable_cor(f));
+        if(f==='fecha_ccnr'){const na=$('iadm-cor-bulk-ccnr-na');if(na){na.disabled=!apply||st.loading||st.saving;if(input&&na.checked)input.disabled=true;}}
         const wrap=view()?.querySelector('[data-bulk-field-wrap="'+f+'"]');
         if(wrap){wrap.dataset.changed=apply?'true':'false';wrap.dataset.invalid=has(payload.errors,f)?'true':'false';}
         const error=view()?.querySelector('[data-bulk-error="'+f+'"]');
@@ -1322,13 +1340,30 @@
       const clear=e.target.closest('[data-clear-field]');
       if(clear){
         const field=clear.dataset.clearField,input=$('iadm-cor-input-'+field);
-        if(input&&st.editingDetail&&!input.disabled){input.value='';st.touched.add(field);queueAutoSave_cor(field);}return;
+        if(input&&st.editingDetail&&(!input.disabled||field==='fecha_ccnr')){
+          if(field==='fecha_ccnr'){const na=$('iadm-cor-ccnr-na');if(na){na.checked=false;input.disabled=false;}}
+          input.value='';st.touched.add(field);queueAutoSave_cor(field);
+        }return;
+      }
+      const clearBulkDate=e.target.closest('[data-bulk-date-clear]');
+      if(clearBulkDate&&st.page==='multiple'&&!st.saving&&!st.loading){
+        const field=clearBulkDate.dataset.bulkDateClear,input=$('iadm-cor-bulk-input-'+field);
+        if(input&&st.bulkTouched.has(field)){
+          if(field==='fecha_ccnr'){const na=$('iadm-cor-bulk-ccnr-na');if(na)na.checked=false;}
+          input.value='';updateBulkDirtyUi_cor();
+        }return;
       }
       const action=e.target.closest('[data-action]')?.dataset.action;
       const retry=e.target.closest('[data-autosave-retry]');
       if(retry&&st.editingDetail&&!st.autoBlocked)queueAutoSave_cor(retry.dataset.autosaveRetry);
     });
     for(const type of ['input','change'])view()?.addEventListener(type,e=>{
+      if(type==='change'&&e.target?.matches?.('[data-ccnr-na]')){
+        const input=$('iadm-cor-input-fecha_ccnr');if(input){input.value='';input.disabled=e.target.checked;st.touched.add('fecha_ccnr');queueAutoSave_cor('fecha_ccnr');}return;
+      }
+      if(type==='change'&&e.target?.matches?.('[data-bulk-ccnr-na]')){
+        const input=$('iadm-cor-bulk-input-fecha_ccnr');if(input){input.value='';input.disabled=e.target.checked;updateBulkDirtyUi_cor();}return;
+      }
       const field=e.target?.dataset?.fieldControl;
       if(field&&editableGroupOfField_cor(field)){
         st.touched.add(field);
