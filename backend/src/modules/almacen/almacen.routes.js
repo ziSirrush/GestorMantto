@@ -89,6 +89,22 @@ router.patch('/prestamos/:id/responsable',...guard(PERMISSION.prestamos),write((
 router.patch('/prestamos/:id/origen-historico',...guard(PERMISSION.prestamos),write((scope,body,req)=>loanOperations.linkHistoricalOrigin(scope,req.params.id,body,req)));
 router.post('/prestamos/:id/ov',...guard(PERMISSION.prestamos),write((scope,body,req)=>loanOperations.linkOv(scope,req.params.id,body,req)));
 router.post('/prestamos/:id/conciliar',...guard(PERMISSION.prestamos),write((scope,body,req)=>loanOperations.confirmReconciliation(scope,req.params.id,body,req)));
+router.get('/prestamos/kpis',...guard(PERMISSION.prestamos),read((scope,q)=>ns.getLoanMetrics(scope,q)));
+router.get('/prestamos/conciliacion',...guard(PERMISSION.prestamos),read((scope,q)=>ns.getLoanReconciliation(scope,q)));
+router.get('/prestamos/:id/movimientos-conciliacion',...guard(PERMISSION.prestamos),auditRead((scope,req)=>ns.getReconciliationMovements(scope,req.params.id)));
+router.get('/prestamos/vales/:tipo/:folio',...guard(PERMISSION.prestamos),async(req,res,next)=>{
+  try{
+    const scope=ns.readScope(req),uid=req.informationAccess.effective_user_id;
+    if(!await hasEffectivePermission(uid,'ALMACEN_PRESTAMOS_OPERACIONES_VALES.VER'))return res.status(403).json({ok:false,message:'Permiso para consultar vales requerido.'});
+    const voucher=await ns.getLoanVoucher(scope,String(req.params.tipo).toUpperCase(),String(req.params.folio).toUpperCase());
+    res.set('Cache-Control','no-store');
+    if(req.query.formato==='html'){
+      res.set('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; sandbox");
+      return res.attachment(voucher.folio+'.html').type('html').send(ns.renderVoucherHtml(voucher));
+    }
+    return res.json(voucher);
+  }catch(e){next(e);}
+});
 router.get('/resguardos/catalogos',...guard(PERMISSION.resguardos),read(scope=>ns.getGuardCatalogs(scope)));
 router.get('/resguardos',...guard(PERMISSION.resguardos),read((scope,q)=>ns.getGuards(scope,q)));
 
