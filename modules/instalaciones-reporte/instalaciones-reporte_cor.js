@@ -34,7 +34,7 @@
     summary:new Map(),
     visualCatalog:new Map(),
     visualByStatus:new Map(),
-    openStatus:'03-PM',
+    openStatuses:new Set(['03-PM']),
     pageByStatus:Object.fromEntries(STAGES.map(stage => [stage.code, 1])),
     tableModeByStatus:{
       '01-SUS':'paged',
@@ -298,11 +298,13 @@
       state.visualByStatus.set(stage.code, Array.isArray(visualByStatus[stage.code]) ? visualByStatus[stage.code] : []);
     });
 
-    const selectedStatus = currentFilter_cor('ir-cor-estatus');
-    if(selectedStatus && STAGE_BY_CODE.has(selectedStatus)) state.openStatus = selectedStatus;
-    else if(!STAGE_BY_CODE.has(state.openStatus) || Number(state.summary.get(state.openStatus) || 0) === 0){
+    // Elegir la etapa inicial solo una vez. Un conjunto vacio es valido:
+    // actualizar datos no debe volver a abrir una seccion cerrada por el usuario.
+    if(!state.loaded){
+      const selectedStatus = currentFilter_cor('ir-cor-estatus');
       const firstWithData = STAGES.find(stage => Number(state.summary.get(stage.code) || 0) > 0);
-      state.openStatus = firstWithData ? firstWithData.code : '03-PM';
+      state.openStatuses = new Set([STAGE_BY_CODE.has(selectedStatus)
+        ? selectedStatus : (firstWithData ? firstWithData.code : '03-PM')]);
     }
   }
 
@@ -322,9 +324,9 @@
     const root = $('ir-cor-stages');
     if(!root) return;
     root.innerHTML = STAGES.map(stage => {
-      const active = state.openStatus === stage.code ? ' active' : '';
+      const active = state.openStatuses.has(stage.code) ? ' active' : '';
       return '<button class="ir-cor-stage' + active + '" type="button" data-ir-stage="' + esc(stage.code) +
-        '" style="--stage-color:' + esc(stage.color) + '">' +
+        '" aria-expanded="' + (state.openStatuses.has(stage.code) ? 'true' : 'false') + '" style="--stage-color:' + esc(stage.color) + '">' +
         '<span class="ir-cor-stage-code">' + esc(stage.code) + '</span>' +
         '<span class="ir-cor-stage-name">' + esc(stage.short) + '</span>' +
         '<strong class="ir-cor-stage-total">' + formatNumber_cor(stageTotal_cor(stage.code)) + '</strong>' +
@@ -526,7 +528,7 @@
     const visibleStages = selectedStatus ? STAGES.filter(stage => stage.code === selectedStatus) : STAGES;
 
     root.innerHTML = visibleStages.map(stage => {
-      const open = state.openStatus === stage.code;
+      const open = state.openStatuses.has(stage.code);
       return '<section class="ir-cor-accordion' + (open ? ' open' : '') + '" data-ir-accordion="' + esc(stage.code) + '" style="--stage-color:' + esc(stage.color) + '">' +
         '<button class="ir-cor-accordion-toggle" type="button" data-ir-toggle="' + esc(stage.code) + '" aria-expanded="' + (open ? 'true' : 'false') + '">' +
         '<span class="ir-cor-accordion-title"><b class="ir-cor-accordion-code">' + esc(stage.code) + '</b><span class="ir-cor-accordion-name">' + esc(stage.name) + '</span></span>' +
@@ -970,19 +972,48 @@
       if(element) element.value = '';
     });
     resetPages_cor();
-    state.openStatus = '03-PM';
+    // Limpiar filtros no modifica la apertura manual de los acordeones.
     refresh_cor();
+  }
+
+  // B01: estado independiente por etapa. Actualizar solo el DOM afectado
+  // conserva paginacion, scroll y tablas abiertas de las demas etapas.
+  function updateStageAccordion_cor(code, refreshBody = false){
+    const stage = STAGE_BY_CODE.get(code);
+    if(!stage) return null;
+    const open = state.openStatuses.has(code);
+    const card = $('ir-cor-stages')?.querySelector('[data-ir-stage="' + code + '"]');
+    if(card){
+      card.classList.toggle('active', open);
+      card.setAttribute('aria-expanded', String(open));
+    }
+    const section = $('ir-cor-sections')?.querySelector('[data-ir-accordion="' + code + '"]');
+    if(!section) return null;
+    section.classList.toggle('open', open);
+    const toggle = section.querySelector('[data-ir-toggle]');
+    if(toggle) toggle.setAttribute('aria-expanded', String(open));
+    const body = section.querySelector('.ir-cor-accordion-body');
+    if(body){
+      if(open && (body.hidden || refreshBody)) body.innerHTML = tableHtml_cor(stage);
+      if(!open) body.innerHTML = '';
+      body.hidden = !open;
+    }
+    return section;
   }
 
   function openStage_cor(code, scroll){
     if(!STAGE_BY_CODE.has(code)) return;
-    state.openStatus = code;
-    renderStages_cor();
-    renderSections_cor();
-    if(scroll){
-      const section = Array.from(document.querySelectorAll('[data-ir-accordion]')).find(item => item.dataset.irAccordion === code);
-      if(section) section.scrollIntoView({ behavior:'smooth', block:'start' });
-    }
+    // Las tarjetas del resumen siguen abriendo y desplazando a la etapa.
+    state.openStatuses.add(code);
+    const section = updateStageAccordion_cor(code);
+    if(scroll && section) section.scrollIntoView({ behavior:'smooth', block:'start' });
+  }
+
+  function toggleStage_cor(code){
+    if(!STAGE_BY_CODE.has(code)) return;
+    if(state.openStatuses.has(code)) state.openStatuses.delete(code);
+    else state.openStatuses.add(code);
+    updateStageAccordion_cor(code);
   }
 
   function navigateProject_cor(target){
@@ -1004,7 +1035,7 @@
     const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
     const current = Number(state.pageByStatus[code] || 1);
     state.pageByStatus[code] = Math.min(Math.max(current + delta, 1), pageCount);
-    renderSections_cor();
+    updateStageAccordion_cor(code, true);
   }
 
   function bind_cor(){
@@ -1018,7 +1049,7 @@
       $(id)?.addEventListener('change', () => {
         resetPages_cor();
         const selectedStatus = currentFilter_cor('ir-cor-estatus');
-        if(selectedStatus) state.openStatus = selectedStatus;
+        if(id === 'ir-cor-estatus' && STAGE_BY_CODE.has(selectedStatus)) state.openStatuses.add(selectedStatus);
         refresh_cor();
       });
     });
@@ -1051,12 +1082,12 @@
         if(FULL_VIEW_STATUSES.has(code) && (mode === 'paged' || mode === 'full')){
           state.tableModeByStatus[code] = mode;
           state.pageByStatus[code] = 1;
-          renderSections_cor();
+          updateStageAccordion_cor(code, true);
         }
         return;
       }
       const toggle = event.target.closest('[data-ir-toggle]');
-      if(toggle) openStage_cor(toggle.dataset.irToggle, false);
+      if(toggle) toggleStage_cor(toggle.dataset.irToggle);
     });
   }
 
