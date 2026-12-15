@@ -354,6 +354,10 @@ async function getLoanCatalogs(scope) {return loanQueries.getLoanCatalogs(scope)
 async function getLoanSummary(scope,query={}) {return loanQueries.getLoanSummary(scope,query);}
 async function getLoans(scope,query={}) {return loanQueries.getLoans(scope,query);}
 async function getLoanReturns(scope,query={}) {return loanQueries.getLoanReturns(scope,query);}
+async function getLoanMetrics(scope,query={}) {return loanQueries.getLoanMetrics(scope,query);}
+async function getLoanReconciliation(scope,query={}) {return loanQueries.getLoanReconciliation(scope,query,activeSource);}
+async function getReconciliationMovements(scope,id) {return loanQueries.getReconciliationMovements(scope,id,activeSource);}
+async function getLoanVoucher(scope,tipo,folio) {return loanQueries.getLoanVoucher(scope,tipo,folio);}
 async function getLoanPendingCompanies(scope) {return loanQueries.getPendingCompanyAssignments(scope);}
 async function assignLoanCompany(scope,input={}) {return loanQueries.assignLoanCompany(scope,input);}
 async function getGuardCatalogs(scope) {const s=await activeSource(scope);return {...operationalUnavailable(s,'RESGUARDOS'),companies:[],departments:[]};}
@@ -422,6 +426,6 @@ async function getAuditSample(scope,query={}) {
 module.exports={
   readScope,activeSource,catalogLot,listSources,getDashboard,getInventory,getCatalogs,getCompany,
   getWarehouses,getTop,getStock,getStockReabasto,
-  getLoanCatalogs,getLoanSummary,getLoans,getLoanReturns,getLoanPendingCompanies,assignLoanCompany,getGuardCatalogs,getGuards,
+  getLoanCatalogs,getLoanSummary,getLoans,getLoanReturns,getLoanMetrics,getLoanReconciliation,getReconciliationMovements,getLoanVoucher,renderVoucherHtml:loanQueries.renderVoucherHtml,getLoanPendingCompanies,assignLoanCompany,getGuardCatalogs,getGuards,
   getAuditCatalogs,getAuditSample
 };
