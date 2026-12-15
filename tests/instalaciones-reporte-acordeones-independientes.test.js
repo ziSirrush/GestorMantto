@@ -97,5 +97,6 @@ test('B01: recursos de frontend versionados; sin estado exclusivo ni consultas d
   assert.ok(begin>=0&&end>begin);
   assert.doesNotMatch(source.slice(begin,end),/fetchJson_cor|refresh_cor|renderSections_cor\(/);
   assert.match(read('core/module-loader.js'),/instalaciones-reporte_cor\.js\?v=20261215-acordeones-independientes-v001/);
-  assert.match(read('index.html'),/core\/module-loader\.js\?v=20261215-reporte-acordeones-v001/);
+  // El loader es global: otros módulos pueden actualizar su revisión sin cambiar este reporte.
+  assert.match(read('index.html'),/<script\b[^>]*\bsrc=["']\.\/core\/module-loader\.js\?v=[^"'\s]+["']/);
 });
