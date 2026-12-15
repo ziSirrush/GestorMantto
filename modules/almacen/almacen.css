@@ -292,3 +292,5 @@
 .alm-loan-age-neutral small,.alm-loan-age-neutral strong{color:#64748b}
 .alm-loan-age-grid{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
 @media(max-width:640px){.alm-loan-section{padding:12px}.alm-loan-actions{gap:6px}.alm-loan-section .alm-filter-row{align-items:stretch}}
+
+.alm-status-pill.is-error{border-color:#fecaca;background:#fef2f2;color:#b91c1c}

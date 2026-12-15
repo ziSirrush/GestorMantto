@@ -477,8 +477,9 @@
     return '<select name="'+escapeHtml(name)+'"'+(disabled?' disabled':'')+'>'+loanOptions(values,current,placeholder)+'</select>';
   }
   function loanButton(action,label,index,disabled=false,primary=false){
+    const readOnly=['actualizar','limpiar-filtros','responsable-detalle','historial','historial-entrada','vale-entrega','vale-entrada','ultimo-vale','movimientos','cerrar-editor'].includes(action);
     return '<button type="button" class="'+(primary?'alm-loan-primary':'alm-table-action')+'" data-alm-loan-action="'+escapeHtml(action)+'"'+
-      (index==null?'':' data-index="'+Number(index)+'"')+(disabled?' disabled':'')+'>'+escapeHtml(label)+'</button>';
+      (index==null?'':' data-index="'+Number(index)+'"')+(readOnly?' data-viewer-readonly-allow="true"':' data-viewer-mutation="true"')+(disabled?' disabled':'')+'>'+escapeHtml(label)+'</button>';
   }
   function loanSection(title,subtitle,body){
     return '<section class="alm-card alm-loan-section"><div class="alm-section-head"><div><h2>'+escapeHtml(title)+'</h2><p>'+escapeHtml(subtitle||'')+'</p></div></div>'+body+'</section>';
@@ -507,7 +508,8 @@
   function renderLoanPendingCompanies(){
     const l=state.loans,pending=l.pendingCompanies||{rows:[]};
     if(!loanCan('corregir')||!pending.available)return '';
-    const companies=(l.context?.subsidiaries||[]).map(s=>({value:s.aliases?.[1]||s.aliases?.[0]||s.domain,label:s.aliases?.[1]||s.aliases?.[0]||s.domain}));
+    const allowed=(l.context?.subsidiaries||[]).flatMap(s=>[s.domain,...(s.aliases||[])].map(loanKey));
+    const companies=['Corellian SA de CV','United Elevadores'].filter(value=>allowed.includes(loanKey(value))).map(value=>({value,label:value}));
     const rows=(pending.rows||[]).map((row,i)=>'<tr><td><strong>'+loanText(row.responsable)+'</strong></td><td>'+number(row.registros,0)+'</td><td>'+loanSelect('empresa',companies,'','Seleccionar empresa')+'</td><td>'+loanButton('asignar-empresa','Asignar',i,l.busy)+'</td></tr>');
     return loanSection('Pendientes de asignar empresa','Estos usuarios no están en nuestra BD. Clasifica únicamente con información verificada.',renderTable(['Responsable','Registros','Empresa','Acción'],rows,700));
   }
@@ -516,7 +518,7 @@
     const cards=[
       ['Piezas en préstamo','📦',number(m.piezasPendientes,4),'Saldo vigente','blue'],
       ['Valor pendiente','💰',money(m.valorPendiente),'Último precio publicado por AG','green'],
-      ['Piezas entregadas','↗',number(m.piezasPrestadas,4),'Histórico + altas registradas','blue'],
+      ['Piezas entregadas','↗',number(m.piezasPrestadas,4),'Valor: '+money(m.montoPrestado)+' · histórico + altas','blue'],
       ['Piezas devueltas','↙',number(m.piezasDevueltas,4),'Devoluciones validadas','green'],
       ['Material dañado','⚠',number(m.piezasDanadas,4),'Valor: '+money(m.valorDanado),'amber'],
       ['OV por confirmar','📋',number(m.lineasConOvPendiente,0),'Líneas pendientes de NetSuite','amber'],
@@ -531,7 +533,8 @@
     return '<section class="alm-kpi-grid">'+cards.map(x=>kpi(...x)).join('')+'</section>'+alerts+inconsistent+loanAgeCards(summary)+
       loanSection('Comparativo mensual','Altas operativas observadas · no se calcula variación con histórico incompleto.',renderTable(['Mes','Folios','Piezas','Valor a costo actual'],monthly,560)+
         '<p class="alm-loan-muted">'+loanText(comparison.nota||'Sin información comparativa.')+'</p>')+
-      loanSection('Préstamos por responsable','Saldos vigentes de la tabla almacen_ns_prestamos.',renderTable(['Responsable','Artículos','Cantidad','Valor total','% del total','Días','Desde','Sitios','Detalle'],rows,950))+renderLoanPendingCompanies();
+      loanSection('Préstamos por responsable','Saldos vigentes de la tabla almacen_ns_prestamos.',renderTable(['Responsable','Artículos','Cantidad','Valor total','% del total','Días','Desde','Sitios','Detalle'],rows,950))+renderLoanPendingCompanies()+
+      loanNote('Recordatorio semanal','Lunes a partir de las 09:00 (CDMX). Configura el evento ALMACEN_PRESTAMOS_RECORDATORIO_SEMANAL en el Panel de Control. Se requiere vincular un usuario responsable y contar con permisos efectivos.');
   }
   function loanSourceCard(){
     const l=state.loans,c=l.context||{},source=c.source;
@@ -539,7 +542,7 @@
   }
   function loanFilters(){
     const l=state.loans,ov=l.view==='ov';
-    return '<form data-alm-loan-filter class="alm-card alm-loan-section"><div class="alm-filter-row">'+
+    return '<form data-alm-loan-filter data-viewer-readonly-allow="true" class="alm-card alm-loan-section"><div class="alm-filter-row">'+
       loanField('Estado',loanSelect('status',[['ACTIVOS','Activos / parciales'],['DEVUELTOS','Devueltos'],['CANCELADOS','Cancelados'],['TODOS','Todos']].map(([value,label])=>({value,label})),l.status))+
       loanField('Responsable',loanSelect('responsible',[{value:'todos',label:'Todos'},...(l.catalogs.responsibles||[]).map(value=>({value,label:value}))],l.responsible))+
       loanField('Antigüedad',loanSelect('age',[{value:'todas',label:'Todas'},...(l.catalogs.ages||[]).map(value=>({value,label:value}))],l.age))+
@@ -627,19 +630,19 @@
     const history=l.returns||{rows:[],pagination:{}};
     const rows=(history.rows||[]).map((row,i)=>'<tr><td><strong>'+loanText(row.folio)+'</strong><small class="alm-cell-sub">'+dateText(row.fecha)+'</small></td><td>'+loanText(row.articulo)+'</td><td>'+loanText(row.empresa)+'</td><td>'+loanText(row.personalDevuelve)+'</td><td>'+number(row.cantidadDevuelta,4)+'</td><td>'+loanText(row.condicion)+'</td><td>'+loanText(row.almacenReceptor)+'</td><td>'+loanStatus(row.estatus)+'</td><td><div class="alm-loan-actions">'+(loanCan('corregir')?loanButton('corregir-entrada','Corregir',i):'')+loanButton('historial-entrada','Historial',i)+(loanCan('vales')?loanButton('vale-entrada','Vale',i):'')+'</div></td></tr>');
     return form+loanSection('Historial de entradas','Registros validados, rechazados o cancelados; sin borrar movimientos anteriores.',
-      '<form data-alm-loan-return-filter class="alm-filter-row">'+loanField('Folio de devolución',loanInput('folio',l.returnFolio,{max:100}))+loanField('ID préstamo',loanInput('loanId',l.returnLoanId,{max:20}))+loanField('Estado',loanSelect('status',['TODOS','VALIDADA','PENDIENTE','RECHAZADA','CANCELADA'].map(value=>({value,label:value})),l.returnStatus))+'<button type="submit" class="alm-table-action">Filtrar</button></form>'+
+      '<form data-alm-loan-return-filter data-viewer-readonly-allow="true" class="alm-filter-row">'+loanField('Folio de devolución',loanInput('folio',l.returnFolio,{max:100}))+loanField('ID préstamo',loanInput('loanId',l.returnLoanId,{max:20}))+loanField('Estado',loanSelect('status',['TODOS','VALIDADA','PENDIENTE','RECHAZADA','CANCELADA'].map(value=>({value,label:value})),l.returnStatus))+'<button type="submit" class="alm-table-action">Filtrar</button></form>'+
       renderTable(['Folio / fecha','Artículo','Empresa','Devuelve','Cantidad','Condición','Receptor','Estado','Acción'],rows,1100)+operationalPager('loan-returns',history.pagination));
   }
   function renderLoanReconciliation(){
     const l=state.loans,data=l.reconciliation||{rows:[],pagination:{}};
     const rows=(data.rows||[]).map((row,i)=>'<tr><td><strong>'+loanText(row.folio)+'</strong><small class="alm-cell-sub">'+loanText(row.empresa)+'</small></td><td>'+loanText(row.articulo)+'</td><td>'+loanText(row.almacenOrigen)+'</td><td>'+number(row.cantidad,4)+'</td><td>'+loanText(row.stockSalida)+'</td><td>'+loanText(row.stockActual)+'</td><td>'+loanText(row.diferencia)+'</td><td>'+loanStatus(row.estado)+'</td><td>'+loanButton('movimientos','Contrastar 433',i)+'</td></tr>');
     return loanNote('Cortes de referencia','Una disminución no confirma por sí sola un préstamo. Sólo una línea 433 vigente con referencia exacta puede conciliar la salida. La conciliación física de entradas sigue pendiente.')+
-      loanSection('Conciliación diaria','Corte activo: '+dateText(data.source?.fechaCorte),'<form data-alm-loan-recon-filter class="alm-filter-row">'+loanField('Folio exacto',loanInput('folio',l.folio,{max:100}))+'<button type="submit" class="alm-table-action">Filtrar</button></form>'+
+      loanSection('Conciliación diaria','Corte activo: '+dateText(data.source?.fechaCorte),'<form data-alm-loan-recon-filter data-viewer-readonly-allow="true" class="alm-filter-row">'+loanField('Folio exacto',loanInput('folio',l.folio,{max:100}))+'<button type="submit" class="alm-table-action">Filtrar</button></form>'+
       renderTable(['Folio / empresa','Artículo','Origen','Salida','Stock inicial','Stock corte','Diferencia','Estado','Acción'],rows,1080)+operationalPager('loan-recon',data.pagination));
   }
   function loanHistoryEvents(events){
     if(!events?.length)return '<p class="alm-loan-muted">Sin cambios adicionales registrados.</p>';
-    return '<div class="alm-loan-history">'+events.slice().reverse().map(e=>'<article><strong>'+loanText(e.tipo)+'</strong><small>'+loanText(e.fechaUtc||e.fechaCorte)+' · Usuario: '+loanText(e.actor)+'</small>'+
+    return '<div class="alm-loan-history">'+events.slice().reverse().map(e=>'<article><strong>'+loanText(e.tipo)+'</strong><small>'+(e.fechaUtc?humanDateText(e.fechaUtc):dateText(e.fechaCorte))+' · Usuario: '+loanText(e.actor)+'</small>'+
       '<p>'+loanText(e.motivo||e.resultado)+'</p><details><summary>Detalle de auditoría</summary><pre>'+escapeHtml(JSON.stringify(e,null,2))+'</pre></details></article>').join('')+'</div>';
   }
   function renderLoanEditor(){
@@ -760,7 +763,7 @@
         const id=loanId(x.idPrestamo),cantidad=loanQty(x.cantidad),sum=(totals.get(id)||0n)+loanDecimal(cantidad);
         if(sum>loanDecimal(x.saldo,false))throw new Error('La cantidad supera el saldo consultado de '+x.articulo+'.');
         totals.set(id,sum);
-        const item={idPrestamo:id,cantidad,condicion:x.condicion,observaciones:x.observaciones||null};
+        const item={idPrestamo:id,cantidad,condicion:x.condicion,observaciones:String(x.observaciones||'').trim()?loanRequired(x.observaciones,4000,'Observaciones'):null};
         if(x.condicion==='DAÑADO'){
           if(!loanReceiverOptions(x.sub,'Obsoletos').some(w=>String(w.value)===String(x.idUbicacionReceptoraNs)))throw new Error('Selecciona un almacén de Obsoletos de la empresa.');
           item.idUbicacionReceptoraNs=String(x.idUbicacionReceptoraNs);
@@ -1197,10 +1200,21 @@
     if(path.includes('/api/almacen')&&window.ManttoHttp&&window.ManttoHttp.invalidate)window.ManttoHttp.invalidate('/api/almacen');
   });
 
-  document.addEventListener('mantto:view-user-changed',function(){state.loans=newLoanState();});
+  function resetLoanIdentity(){
+    const old=state.loans;
+    if(old.scope===loanScope())return;
+    state.loans=newLoanState();
+    const view=document.getElementById('view-almacen-prestamos');
+    if(view){
+      view.innerHTML='';
+      if(window.ManttoRouter?.getCurrent?.()?.route==='almacen-prestamos')loadLoans(view,{refreshContext:true});
+    }
+  }
+  document.addEventListener('mantto:view-user-changed',resetLoanIdentity);
+  document.addEventListener('mantto:auth-ready',resetLoanIdentity);
   document.addEventListener('mantto:permissions-updated',function(){
     const l=state.loans;
-    if(l.scope!==loanScope()){state.loans=newLoanState();return;}
+    if(l.scope!==loanScope()){resetLoanIdentity();return;}
     const current=window.ManttoRouter?.getCurrent?.();
     if(current?.route==='almacen-prestamos'&&!l.busy){
       const view=document.getElementById('view-almacen-prestamos');
