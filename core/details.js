@@ -262,6 +262,7 @@
         .mg-equipment-dashboard{padding:14px}.mg-equipment-kpis{display:grid;gap:10px;margin-bottom:10px}.mg-equipment-kpis.cols-5{grid-template-columns:repeat(5,minmax(0,1fr))}.mg-equipment-kpis.cols-4{grid-template-columns:repeat(4,minmax(0,1fr))}.mg-equipment-kpis.cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.mg-equipment-ring-wrap{display:grid;grid-template-columns:minmax(0,1fr);margin-top:14px}.mg-equipment-ring-card{border:1px solid #E2E8F0;border-radius:12px;padding:14px;background:#fff;min-width:0}.mg-equipment-ring-card h4{margin:0 0 10px;color:#0D2E6E;font-size:13px}.mg-equipment-ring-layout{display:flex;align-items:center;justify-content:center;gap:22px;flex-wrap:wrap}.mg-equipment-ring{width:150px;height:150px;border-radius:50%;position:relative;flex:0 0 150px;background:#E2E8F0}.mg-equipment-ring:after{content:'';position:absolute;inset:28px;border-radius:50%;background:#fff}.mg-equipment-ring-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:1;color:#0D2E6E}.mg-equipment-ring-center strong{font-size:22px;line-height:1}.mg-equipment-ring-center span{margin-top:3px;font-size:9px;font-weight:800;text-transform:uppercase;color:#64748B}.mg-equipment-ring-legend{display:grid;gap:8px;min-width:min(260px,100%)}.mg-equipment-ring-item{display:grid;grid-template-columns:11px minmax(0,1fr) auto;gap:8px;align-items:center;font-size:11px;color:#475569}.mg-equipment-ring-dot{width:11px;height:11px;border-radius:50%}.mg-equipment-ring-value{font-weight:900;color:#0D2E6E}.mg-equipment-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:14px}.mg-line-chart{border:1px solid #E2E8F0;border-radius:11px;padding:12px;background:#fff}.mg-line-chart h4{margin:0;color:#0D2E6E;font-size:12px}.mg-line-chart p{margin:3px 0 10px;color:#64748B;font-size:10px}.mg-line-chart svg{display:block;width:100%;height:auto}.mg-line-chart .grid{stroke:#E2E8F0;stroke-width:1}.mg-line-chart .axis-label{fill:#64748B;font-size:8px}.mg-line-chart .line{fill:none;stroke:#1B4FD8;stroke-width:2.5}.mg-line-chart .point{fill:#fff;stroke:#1B4FD8;stroke-width:2}.mg-service-panel-toggle{width:100%;border:0;background:#EFF6FF;color:#0D2E6E;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;font-weight:800;cursor:pointer}.mg-service-months{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:12px}.mg-service-month{border:1px solid #FED7AA;border-radius:10px;background:#FFF7ED;padding:10px;text-align:center;min-height:66px}.mg-service-month.confirmed{border-color:#86EFAC;background:#F0FDF4}.mg-service-month button{border:0;background:transparent;width:100%;cursor:pointer;color:inherit}.mg-service-month button:disabled{cursor:default}.mg-service-month strong{display:block;color:#0D2E6E;font-size:10px}.mg-service-month span{display:block;margin-top:4px;color:#D97706;font-size:9px}.mg-service-month.confirmed span{color:#15803D}.mg-equipment-ticket-table{min-width:2100px}.mg-equipment-ticket-row[hidden]{display:none}.mg-mobile-fold-title{display:none}
         .mg-compact-table{width:100%;border-collapse:collapse}.mg-compact-table th{background:#0D2E6E;color:#fff;text-align:left;font-size:10px;padding:8px;white-space:nowrap}.mg-compact-table td{font-size:11px;color:#334155;padding:9px 8px;border-bottom:1px solid #E2E8F0;vertical-align:top}.mg-compact-table tr:last-child td{border-bottom:0}.mg-compact-table-wrap{overflow:auto}.mg-section-hidden{display:none!important}
         .mg-project-overview{display:grid;grid-template-columns:minmax(250px,36%) 1fr;gap:14px;margin-bottom:14px}.mg-project-overview.no-photo{grid-template-columns:1fr}.mg-project-cover{display:block;width:100%;height:260px;border:0;border-radius:12px;overflow:hidden;padding:0;background:#E2E8F0;cursor:pointer;box-shadow:0 6px 18px rgba(15,23,42,.08)}.mg-project-cover img{display:block;width:100%;height:100%;object-fit:cover;object-position:center}.mg-project-cover-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;border:2px dashed #93C5FD;background:#EFF6FF;color:#0D2E6E;font-weight:900}.mg-project-cover-empty strong{font-size:28px;line-height:1}.mg-project-cover-empty span{font-size:12px}.mg-project-overview .mg-detail-section{margin-bottom:0}
+        .mg-cor-indicator-wrap{padding:10px 14px 0}.mg-cor-debt-status{display:inline-flex;align-items:center;gap:8px;border:1px solid currentColor;border-radius:999px;padding:7px 11px;background:#F8FAFC;color:#475569;font:inherit;font-size:12px;font-weight:850;max-width:100%;text-align:left}.mg-cor-debt-status.is-green{color:#166534;background:#F0FDF4}.mg-cor-debt-status.is-yellow{color:#854D0E;background:#FEFCE8}.mg-cor-debt-status.is-red{color:#991B1B;background:#FEF2F2}.mg-cor-debt-dot{width:10px;height:10px;border-radius:50%;background:currentColor;flex:0 0 10px}.mg-cor-debt-status.is-yellow .mg-cor-debt-dot{background:#CA8A04}button.mg-cor-debt-status{cursor:pointer}button.mg-cor-debt-status:focus-visible{outline:2px solid #1B4FD8;outline-offset:3px}.mg-cor-cobranza-content{display:grid;gap:10px;padding:12px;min-width:0}.mg-cor-cobranza-content>p{margin:0;font-size:11px;color:#475569}.mg-cor-cobranza-content>h4{margin:2px 0;color:#0D2E6E;font-size:12px}.mg-cor-cobranza-content>.mg-project-button{justify-self:start}.mg-cor-money{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.mg-cor-logistica{min-width:0}.mg-cor-logistica-title{margin:0 0 9px;color:#0D2E6E;font-size:14px;font-weight:850}
         .mg-stage-bars{background:#fff;border:1px solid rgba(13,46,110,.18);border-radius:12px;padding:14px;margin-bottom:14px}.mg-stage-row{margin:11px 0}.mg-stage-row:first-child{margin-top:0}.mg-stage-row:last-child{margin-bottom:0}.mg-stage-meta{display:flex;justify-content:space-between;gap:12px;margin-bottom:7px;font-size:11px;font-weight:800;color:#334155}.mg-stage-track{height:9px;border-radius:999px;background:#E2E8F0;overflow:hidden}.mg-stage-fill{height:100%;border-radius:inherit}.mg-stage-fill.general{background:#1B4FD8}.mg-stage-fill.oc{background:#C83B3B}.mg-stage-fill.mo{background:#D7A514}.mg-stage-fill.aj{background:#238B45}
         .mg-installation-status{display:inline-flex;align-items:center;justify-content:center;min-height:23px;padding:3px 9px;border-radius:999px;background:var(--mg-installation-color,#E2E8F0);color:var(--mg-installation-text,#0F172A);font-size:11px;font-weight:900;line-height:1.2;white-space:nowrap}
         .mg-equipment-identity .mg-installation-status{background:var(--mg-installation-color,#E2E8F0);color:var(--mg-installation-text,#0F172A);font-size:11px}
@@ -1127,6 +1128,127 @@
   }
   document.addEventListener('mantto:navigation',()=>closeProjectPvoDocumentModal(false));
 
+  // [Aster | 2026-12-15 | ASTER-MG | COBRANZA COR SECCION A V001]
+  // Solo expediente Corellian. El Estado de Cuenta protegido es la autoridad
+  // para deuda y fecha; no se reconstruyen pagos ni retenciones en el detalle.
+  let projectCobranzaEpoch=0;
+  const projectCobranzaCurrencies=['USD','EUR','MXN'];
+  const projectCobranzaKey=v=>String(v??'').trim().toUpperCase();
+  function projectCobranzaId(rows,routeId){
+    const key=projectCobranzaKey(routeId);
+    if(!key||['—','-','N/A','NA','S/P','S/PP','SIN PP','SIN PPNS'].includes(key))return '';
+    const exact=rows.find(row=>projectCobranzaKey(valueOf(row,['id_proyecto','ID PROYECTO']))===key);
+    return exact?String(valueOf(exact,['id_proyecto','ID PROYECTO'])).trim():'';
+  }
+  function projectCobranzaAllowed(){
+    return window.ManttoPermissions?.canNavigate?.('cobranza-estados-cuenta')===true;
+  }
+  function projectCobranzaScope(){
+    return String(window.ManttoHttp?.scopeKey?.()||'');
+  }
+  function projectCobranzaCents(v){
+    if(v===null||v===undefined||v===''||!['number','string'].includes(typeof v)||!String(v).trim())return null;
+    const n=Number(v),c=Math.round(n*100);
+    return Number.isFinite(n)&&Number.isSafeInteger(c)?c:null;
+  }
+  function projectCobranzaData(detail,ppns){
+    if(detail?.ok!==true||detail.domain!=='CORELLIAN'||detail.seccion_d!==true||
+      !ppns||projectCobranzaKey(detail.proyecto?.ppns)!==projectCobranzaKey(ppns)||
+      !Array.isArray(detail.estado_cuenta))return null;
+    const rows=detail.estado_cuenta,byId=new Map(rows.filter(row=>row?.id_fuente_cor!=null).map(row=>[String(row.id_fuente_cor),row]));
+    const buckets=new Map(),summary=Array.isArray(detail.resumen?.monedas)?detail.resumen.monedas:[];
+    const ensure=c=>{if(!buckets.has(c))buckets.set(c,{moneda:c,total:null,cobrado:null,pendiente:null,corriente:0,vencida:0,sinFecha:0});return buckets.get(c);};
+    let incomplete=!rows.length,overdue=false,current=false;
+    for(const row of summary){
+      const c=projectCobranzaKey(row?.moneda);
+      if(!projectCobranzaCurrencies.includes(c))continue;
+      const bucket=ensure(c);
+      for(const field of ['total','cobrado','pendiente'])bucket[field]=projectCobranzaCents(row[field]);
+    }
+    const debt=[];
+    for(const row of rows){
+      if(row?.seccion_d!==true||row.estado_deuda==='SIN IMPORTE'){incomplete=true;continue;}
+      const amount=projectCobranzaCents(row.adeudo_contabilizado);
+      if(amount===null||amount<0){incomplete=true;continue;}
+      if(!amount)continue;
+      const parent=byId.get(String(row.id_hito_principal??''))||row;
+      const c=projectCobranzaKey(parent.moneda||row.moneda);
+      if(!projectCobranzaCurrencies.includes(c)){incomplete=true;continue;}
+      const state=projectCobranzaKey(row.estado_deuda);
+      const field=state==='VENCIDO'?'vencida':state==='CORRIENTE'?'corriente':'sinFecha';
+      const bucket=ensure(c),sum=bucket[field]+amount;
+      if(!Number.isSafeInteger(sum)){incomplete=true;continue;}
+      bucket[field]=sum;
+      if(field==='vencida')overdue=true;
+      else if(field==='corriente')current=true;
+      else incomplete=true;
+      debt.push({hito:parent.condicion||row.condicion,moneda:c,importe:amount,fecha:row.fecha_deuda,
+        estado:field==='vencida'?'Vencida':field==='corriente'?'Corriente':'Sin fecha / verificar'});
+    }
+    const state=overdue?'red':incomplete?'unknown':current?'yellow':'green';
+    return {state,incomplete,monedas:projectCobranzaCurrencies.filter(c=>buckets.has(c)).map(c=>buckets.get(c)),debt};
+  }
+  const projectCobranzaLabels={green:'Corriente · Sin adeudo',yellow:'Deuda corriente',red:'Deuda vencida',unknown:'Adeudo sin verificar'};
+  function projectCobranzaIndicator(state,linked){
+    const label=projectCobranzaLabels[state]||projectCobranzaLabels.unknown;
+    const contents='<span class="mg-cor-debt-dot" aria-hidden="true"></span><span>'+esc(label)+'</span>';
+    return linked?'<button type="button" class="mg-cor-debt-status is-'+state+'" data-cor-open-account title="Abrir Estado de Cuenta">'+contents+'</button>':
+      '<span class="mg-cor-debt-status is-'+state+'">'+contents+'</span>';
+  }
+  function projectCobranzaMoney(cents){
+    return cents===null?'—':new Intl.NumberFormat('es-MX',{minimumFractionDigits:2,maximumFractionDigits:2}).format(cents/100);
+  }
+  function projectCobranzaPanel(data){
+    const cell=v=>'<td class="mg-cor-money">'+esc(projectCobranzaMoney(v))+'</td>';
+    const rows=data.monedas.map(b=>'<tr><td>'+esc(b.moneda)+'</td>'+cell(b.total)+cell(b.cobrado)+cell(b.pendiente)+cell(b.corriente)+cell(b.vencida)+cell(b.sinFecha)+'</tr>').join('');
+    const debts=data.debt.map(b=>'<tr><td>'+esc(b.hito)+'</td><td>'+esc(b.moneda)+'</td>'+cell(b.importe)+'<td>'+fmtDate(b.fecha)+'</td><td>'+esc(b.estado)+'</td></tr>').join('');
+    return '<div class="mg-cor-cobranza-content"><p>Saldo de hitos conciliado, sin fondos de garantía retenidos ni aditivas. Monedas separadas.</p>'+
+      (data.incomplete?'<p role="status" class="mg-project-debt-warning">Hay hitos sin fecha, importe o moneda verificable. Los importes mostrados pueden ser parciales.</p>':'')+
+      '<div class="mg-table-wrap"><table class="mg-table"><thead><tr><th>Moneda</th><th>Total</th><th>Cobrado</th><th>Por cobrar</th><th>Deuda corriente</th><th>Deuda vencida</th><th>Deuda sin fecha</th></tr></thead><tbody>'+
+      (rows||'<tr><td colspan="7" class="mg-empty">Sin resumen disponible.</td></tr>')+'</tbody></table></div>'+
+      '<h4>Hitos con adeudo</h4><div class="mg-table-wrap"><table class="mg-table"><thead><tr><th>Hito</th><th>Moneda</th><th>Adeudo</th><th>Vencimiento / promesa</th><th>Estatus</th></tr></thead><tbody>'+
+      (debts||'<tr><td colspan="5" class="mg-empty">'+(data.incomplete?'Sin adeudos verificables para mostrar.':'Sin adeudos exigibles registrados.')+'</td></tr>')+'</tbody></table></div>'+
+      '<button type="button" class="mg-project-button" data-cor-open-account>Ver Estado de Cuenta</button></div>';
+  }
+  function clearProjectCobranza(){
+    projectCobranzaEpoch++;
+    const root=document.getElementById('mg-detail-body');
+    const indicator=root?.querySelector('[data-cor-debt-indicator]'),panel=root?.querySelector('[data-cor-cobranza-body]');
+    if(indicator)indicator.innerHTML=projectCobranzaIndicator('unknown',false);
+    if(panel)panel.innerHTML='<div class="mg-empty">El acceso cambió. Vuelve a abrir el proyecto para consultar Cobranza.</div>';
+  }
+  async function initProjectCobranza(root,ppns,routeId){
+    const indicator=root?.querySelector('[data-cor-debt-indicator]'),panel=root?.querySelector('[data-cor-cobranza-body]');
+    if(!indicator||!panel)return;
+    const request=++projectCobranzaEpoch,scope=projectCobranzaScope();
+    const attached=()=>request===projectCobranzaEpoch&&currentDetailMatches('proyecto',routeId)&&
+      root.querySelector('[data-cor-debt-indicator]')===indicator&&root.querySelector('[data-cor-cobranza-body]')===panel;
+    const allowed=()=>attached()&&scope&&scope===projectCobranzaScope()&&projectCobranzaAllowed();
+    const unavailable=message=>{indicator.innerHTML=projectCobranzaIndicator('unknown',false);panel.innerHTML='<div class="mg-empty">'+esc(message)+'</div>';};
+    if(!attached())return;
+    if(!projectCobranzaAllowed()||!scope){unavailable('Sin acceso al Estado de Cuenta.');return;}
+    if(!ppns){unavailable('PPNS no verificado; no se consultó Cobranza por nombre.');return;}
+    indicator.innerHTML=projectCobranzaIndicator('unknown',false);
+    panel.innerHTML='<div class="mg-empty" role="status">Consultando Cobranza...</div>';
+    try{
+      const path='/api/cobranza-cor/estados-cuenta/'+encodeURIComponent(ppns);
+      const detail=await (window.ManttoHttp?.get?window.ManttoHttp.get(path,{force:true,cacheTtlMs:0}):fetchJson(path));
+      if(!allowed())return;
+      const data=projectCobranzaData(detail,ppns);
+      if(!data){unavailable('No fue posible verificar el Estado de Cuenta de este PPNS.');return;}
+      indicator.innerHTML=projectCobranzaIndicator(data.state,true);
+      panel.innerHTML=projectCobranzaPanel(data);
+      for(const host of [indicator,panel])host.querySelectorAll('[data-cor-open-account]').forEach(button=>button.addEventListener('click',()=>{
+        if(allowed())window.ManttoRouter.go('cobranza-estados-cuenta',{ppns});
+      }));
+    }catch(_error){
+      if(allowed())unavailable('No fue posible consultar el Estado de Cuenta de este proyecto.');
+    }
+  }
+
+  // No conservar informacion financiera en el DOM al cambiar de identidad o permisos.
+  ['mantto:view-user-changed','mantto:session-expired','mantto:logout','mantto:auth-ready','mantto:permissions-updated'].forEach(event=>document.addEventListener(event,clearProjectCobranza));
+
   async function openUnifiedClientProject(proyecto, options){
     show('Proyecto',options.projectName||proyecto,'<div class="mg-empty">Preparando expediente unificado del cliente...</div>');
     const projectName=String(options.projectName||'').trim();
@@ -1140,6 +1262,7 @@
       return rowId===String(proyecto).trim().toUpperCase()||(projectName&&rowProject===projectName.toUpperCase());
     });
     const first=coreRows[0]||{};
+    const ppnsCobranza=projectCobranzaId(coreRows,proyecto);
     const resolvedName=projectNameDisplay(valueOf(first,['proyecto'])||projectName||proyecto);
     const photoRows=photoResponse?(Array.isArray(photoResponse)?photoResponse:(photoResponse.data||[])):[];
     const photoRow=photoRows.find(row=>String(valueOf(row,['ID Proyecto','id_ppns','id_proyecto'])||'').trim().toUpperCase()===String(proyecto).trim().toUpperCase())||photoRows[0]||{};
@@ -1153,12 +1276,14 @@
     const coreEquipmentRows=coreRows.length?coreRows.map(row=>{const ref=valueOf(row,['referencia_sitio','REFERENCIA EN SITIO']);const key=resolvedName&&ref?resolvedName+'|||'+ref:ref;return '<tr><td><button class="mg-link" data-equipo="'+esc(key)+'">'+esc(ref)+'</button></td><td>'+installationStatusTag(valueOf(row,['estatus','ESTATUS']))+'</td><td>'+fmtDate(valueOf(row,['fecha_visita','FECHA VISITA']))+'</td><td>'+fmtDate(valueOf(row,['fecha_fin_montaje_real','FIN DE MONTAJE REAL']))+'</td><td>'+fmtDate(valueOf(row,['fecha_fin_ajuste_real','FIN DE AJUSTE REAL']))+'</td><td>'+equipmentProgress(row)+'%</td></tr>';}).join(''):'<tr><td colspan="6" class="mg-empty">Sin equipos de Instalaciones.</td></tr>';
     const generalPct=Math.round((toPct(phaseBars[0].value)*.4)+(toPct(phaseBars[1].value)*.4)+(toPct(phaseBars[2].value)*.2));
     const coverHtml=projectPhotoCoverHtml(principalUrl);
-    const overview='<div class="mg-project-overview '+(coverHtml?'':'no-photo')+'">'+coverHtml+'<section class="mg-detail-section"><h3>Información general del proyecto</h3>'+grid(projectGeneral(coreRows,options))+'</section></div>';
+    const overview='<div class="mg-project-overview '+(coverHtml?'':'no-photo')+'">'+coverHtml+'<section class="mg-detail-section"><h3>Datos del proyecto</h3><div class="mg-cor-indicator-wrap" data-cor-debt-indicator aria-live="polite">'+projectCobranzaIndicator('unknown',false)+'</div>'+grid(projectGeneral(coreRows,options))+'</section></div>';
     const stageBars='<section class="mg-stage-bars"><div class="mg-stage-row"><div class="mg-stage-meta"><span>Avance General</span><strong>'+generalPct+'%</strong></div><div class="mg-stage-track"><div class="mg-stage-fill general" style="width:'+generalPct+'%"></div></div></div>'+phaseBars.map((item,index)=>{const key=['oc','mo','aj'][index];const weight=['40%','40%','20%'][index];const pct=toPct(item.value);return '<div class="mg-stage-row"><div class="mg-stage-meta"><span>'+esc(item.label)+' ('+weight+')</span><strong>'+pct+'%</strong></div><div class="mg-stage-track"><div class="mg-stage-fill '+key+'" style="width:'+pct+'%"></div></div></div>';}).join('')+'</section>';
     const folderManager='<section class="mg-folder-manager" data-project-id="'+esc(proyecto)+'" aria-label="Gestor de la carpeta"><div class="mg-folder-manager-head"><span>Gestor de la carpeta</span><div class="mg-folder-manager-actions"><button type="button" class="mg-folder-oauth-btn mg-folder-oauth-connect" hidden>Conectar Google</button><button type="button" class="mg-folder-oauth-btn disconnect mg-folder-oauth-disconnect" hidden>Desconectar</button><button type="button" class="mg-folder-manager-open" hidden>Abrir en Drive</button></div></div><div class="mg-folder-manager-tabs" role="tablist" aria-label="Vistas de carpeta"><button type="button" class="mg-folder-manager-tab active" data-folder-tab="proyecto">Carpeta del proyecto</button><button type="button" class="mg-folder-manager-tab" data-folder-tab="raiz">Carpeta raíz</button></div><div class="mg-folder-manager-body"><div class="mg-folder-status">Preparando gestor...</div></div></section>';
     const bitacoraObra='<section class="mg-bitacora-panel" data-project-id="'+esc(proyecto)+'" aria-label="Bitácora de Obra" hidden><div class="mg-bitacora-head"><span>Bitácora de Obra</span><div class="mg-bitacora-actions"><span class="mg-bitacora-lastsync">Preparando bitácora...</span><button type="button" class="mg-bitacora-refresh" title="Actualizar bitácora" aria-label="Actualizar bitácora">Actualizar</button></div></div><div class="mg-bitacora-body"><div class="mg-folder-status">Preparando bitácora...</div></div></section>';
     const pvoProduction=projectPvoPanelHtml(proyecto,pvoRecords);
-    const coreHtml='<section class="mg-company-block corellian"><div class="mg-company-content mg-corellian-content">'+overview+stageBars+folderManager+bitacoraObra+pvoProduction+'<section class="mg-detail-section"><h3>Equipos del proyecto</h3><div class="mg-table-wrap"><table class="mg-table"><thead><tr><th>Referencia en sitio</th><th>Estatus</th><th>Fecha visita</th><th>Fin montaje real</th><th>Fin ajuste real</th><th>Avance</th></tr></thead><tbody>'+coreEquipmentRows+'</tbody></table></div></section><div class="mg-chart-grid"><article class="mg-chart-card"><h4>Avance individual por equipo</h4>'+barsHtml(equipmentBars)+'</article></div></div></section>';
+    const cobranza='<section class="mg-detail-section mg-cor-cobranza"><h3>Cobranza</h3><div data-cor-cobranza-body><div class="mg-empty">Preparando Cobranza...</div></div></section>';
+    const logistica='<section class="mg-cor-logistica" aria-label="Logística"><h3 class="mg-cor-logistica-title">Logística</h3>'+pvoProduction+'</section>';
+    const coreHtml='<section class="mg-company-block corellian"><div class="mg-company-content mg-corellian-content">'+overview+cobranza+logistica+stageBars+folderManager+bitacoraObra+'<section class="mg-detail-section"><h3>Equipos del proyecto</h3><div class="mg-table-wrap"><table class="mg-table"><thead><tr><th>Referencia en sitio</th><th>Estatus</th><th>Fecha visita</th><th>Fin montaje real</th><th>Fin ajuste real</th><th>Avance</th></tr></thead><tbody>'+coreEquipmentRows+'</tbody></table></div></section><div class="mg-chart-grid"><article class="mg-chart-card"><h4>Avance individual por equipo</h4>'+barsHtml(equipmentBars)+'</article></div></div></section>';
     const unitedRoot=unitedResponse&&(unitedResponse.data||unitedResponse);
     const unitedSource=String(unitedResponse&&(unitedResponse.origen||unitedResponse.source)||'').trim().toUpperCase();
     const isUnitedPortafolio=unitedSource==='PORTAFOLIO'||unitedSource==='AIVEN-PORTAFOLIO';
@@ -1175,6 +1300,7 @@
     initProjectFolderManager(proyecto);
     initBitacoraObra(proyecto);
     initProjectPvoProduction(detailRoot,pvoRecords);
+    initProjectCobranza(detailRoot,ppnsCobranza,proyecto);
   }
 
   async function openProyecto(proyecto, options){
