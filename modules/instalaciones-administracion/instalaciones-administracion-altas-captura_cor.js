@@ -155,6 +155,9 @@
       return {ok:true,value:value||null};
     }
     if(field==='estatus'&&!value)return {ok:true,value:null};
+    // El estatus conserva el contrato de validacion del editor compartido.
+    if(field==='estatus'&&typeof helpers.validValue_cor==='function')
+      return helpers.validValue_cor(field,value,meta,catalogs);
     if(field==='fecha_ccnr'&&value==='N/A')return {ok:true,value:'N/A'};
     if(states?.isCatalogListField_cor(field))return states.validateCatalogList_cor(field,value,meta,catalogs);
     if (!value) return {ok:true,value:null};

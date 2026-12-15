@@ -62,6 +62,16 @@ test('Seleccion y fecha usan las reglas del editor fantasma',()=>{
   assert.deepEqual(validateDraftCell('fecha_visita','2026-10-20',{kind:'date'},null,helpers),
     {ok:true,value:'fecha_visita=2026-10-20'});
 });
+test('Estatus de altas conserva el catalogo autorizado con o sin adaptador explicito',()=>{
+  const helpers=require('../modules/instalaciones-administracion/instalaciones-administracion-ghost_cor.js').helpers;
+  const catalog={estatus:[{codigo:'02-OC',nombre:'Obra civil'}]};
+  for(const adapter of [helpers,{}]){
+    assert.deepEqual(validateDraftCell('estatus','02-OC',{},catalog,adapter),{ok:true,value:'02-OC'});
+    assert.equal(validateDraftCell('estatus','04-M',{},catalog,adapter).ok,false);
+    assert.equal(validateDraftCell('estatus','02-OC',{},null,adapter).ok,false);
+    assert.deepEqual(validateDraftCell('estatus','',{},catalog,adapter),{ok:true,value:null});
+  }
+});
 test('Detecta identidades incompletas, sin adivinar PP NS',()=>{
   const verdict=assessRows([createRow(1)]);
   assert.equal(verdict.ok,false);
