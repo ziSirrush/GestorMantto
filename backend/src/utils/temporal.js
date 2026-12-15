@@ -98,6 +98,7 @@ module.exports = Object.freeze({
   SYSTEM_TIME_ZONE,
   SQL_UTC_NOW: 'UTC_TIMESTAMP(3)',
   utcDateTime,
+  mexicoCityParts,
   mexicoCityDate,
   mexicoCityTime,
   mexicoCityYear,

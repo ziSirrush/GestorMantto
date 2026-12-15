@@ -33,3 +33,12 @@ test('lunes 09:00 hora civil; corte de semana y rollback',async()=>{
  assert.equal(weekKey({...monday,hour:'08'}),null);assert.equal(weekKey({...monday,day:'15'}),'2026-12-14');
  const f=fixture({error:true});await assert.rejects(f.svc.capture(),/fallo/);assert.ok(f.calls.includes('rollback'));assert.equal(f.calls.at(-1),'release');
 });
+
+test('job: calendario real mediante la utilidad pública de CDMX',()=>{
+ const {mexicoCityParts}=require('../src/utils/temporal');
+ // Lunes 14 de diciembre de 2026: 08:59 y 09:00 en CDMX (UTC-6).
+ assert.equal(typeof mexicoCityParts,'function');
+ assert.equal(weekKey(mexicoCityParts(new Date('2026-12-14T14:59:00Z'))),null);
+ assert.equal(weekKey(mexicoCityParts(new Date('2026-12-14T15:00:00Z'))),'2026-12-14');
+ assert.equal(weekKey(mexicoCityParts(new Date('2026-12-15T02:00:00Z'))),'2026-12-14');
+});
