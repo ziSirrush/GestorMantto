@@ -5,6 +5,7 @@
 // original. La condición física se valida al registrar la devolución;
 // los registros rechazados, cancelados o pendientes no descuentan.
 const db = require('../../config/db');
+const {companyKey} = require('./almacen.prestamos-operation-service');
 
 const COMPANY_SQL = "REPLACE(REPLACE(REPLACE(UPPER(CONVERT(TRIM(p.empresa) USING utf8mb4)) COLLATE utf8mb4_unicode_ci, '.', ''), ' ', ''), ',', '')";
 const RESPONSIBLE_SQL = "COALESCE(NULLIF(CONVERT(TRIM(p.responsable) USING utf8mb4) COLLATE utf8mb4_unicode_ci, ''), 'SIN RESPONSABLE')";
@@ -61,7 +62,7 @@ const RETURN_JOIN = `LEFT JOIN (
 const RETURN_QTY_SQL = 'COALESCE(d.cantidad_devuelta, 0)';
 const RAW_BALANCE_SQL = '(p.cantidad - ' + RETURN_QTY_SQL + ')';
 const INVALID_SQL = '(p.cantidad IS NULL OR p.cantidad <= 0 OR ' + RAW_BALANCE_SQL + ' < 0)';
-const BALANCE_SQL = '(CASE WHEN ' + INVALID_SQL + ' THEN NULL ELSE ' + RAW_BALANCE_SQL + ' END)';
+const BALANCE_SQL = "(CASE WHEN p.estatus_operativo='CANCELADO' THEN 0 WHEN " + INVALID_SQL + ' THEN NULL ELSE ' + RAW_BALANCE_SQL + ' END)';
 const CATALOG_TOTAL_COST_SQL = '(' + BALANCE_SQL + ' * cat.costo_unitario_catalogo)';
 const CLOSED_SQL = '(p.cantidad > 0 AND ' + RAW_BALANCE_SQL + ' = 0)';
 const ACTIVE_SQL = '(' + INVALID_SQL + ' OR ' + RAW_BALANCE_SQL + ' > 0)';
@@ -73,7 +74,8 @@ const AGE_SQL = today => `CASE
   WHEN DATEDIFF('${today}', p.fecha_evento) <= 60 THEN '31-60 DIAS'
   WHEN DATEDIFF('${today}', p.fecha_evento) <= 90 THEN '61-90 DIAS'
   ELSE '+90 DIAS' END`;
-const STATUS_SQL = `CASE WHEN ${INVALID_SQL} THEN 'INCONSISTENTE'
+const STATUS_SQL = `CASE WHEN p.estatus_operativo='CANCELADO' THEN 'CANCELADO'
+  WHEN ${INVALID_SQL} THEN 'INCONSISTENTE'
   WHEN ${RAW_BALANCE_SQL} = 0 THEN 'DEVUELTO'
   WHEN ${RETURN_QTY_SQL} > 0 THEN 'PARCIAL'
   ELSE 'ACTIVO' END`;
@@ -86,11 +88,6 @@ function failScope() {
   e.status = 403;
   e.code = 'ALMACEN_NS_SCOPE_UNRESOLVED';
   throw e;
-}
-
-function companyKey(value) {
-  return String(value == null ? '' : value).normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[\s.,]/g, '');
 }
 
 function authorizedCompanies(scope) {
@@ -114,8 +111,9 @@ function loanWhere(scope, query = {}, today = cdmxDate()) {
   const clauses = [COMPANY_SQL + ' IN (?)'];
   const args = [companies];
   const status = String(query.status || 'ACTIVOS').toUpperCase();
-  if (status === 'ACTIVOS') clauses.push(ACTIVE_SQL);
-  else if (status === 'DEVUELTOS') clauses.push(CLOSED_SQL);
+  if (status === 'ACTIVOS') clauses.push("p.estatus_operativo='ACTIVO'",ACTIVE_SQL);
+  else if (status === 'DEVUELTOS') clauses.push("p.estatus_operativo='ACTIVO'",CLOSED_SQL);
+  else if (status === 'CANCELADOS') clauses.push("p.estatus_operativo='CANCELADO'");
   else if (status !== 'TODOS') throw assignmentError('Estatus de préstamo inválido.', 400, 'ALMACEN_PRESTAMOS_ESTATUS_INVALID');
   const company = String(query.company || '').trim().slice(0, 255);
   if (company && company !== 'todas') {
@@ -267,6 +265,8 @@ async function getLoans(scope, query = {}) {
   const [data, stats] = await Promise.all([
     db.query('SELECT p.id_prestamo AS id, p.id_articulo_ns AS idArticuloNs, ' +
       'p.nombre_articulo AS articulo, p.codigo, p.ag, p.empresa, ' +
+      "COALESCE(p.folio_prestamo,CONCAT('HIST-',p.id_prestamo)) AS folio,p.linea_folio AS linea, " +
+      'p.id_subsidiaria_ns AS idSubsidiariaNs,p.id_ubicacion_origen_ns AS idUbicacionNs,p.almacen_origen AS almacenOrigen,p.almacen_destino AS almacenDestino,p.id_usuario_responsable AS idUsuarioResponsable, ' +
       'p.responsable, p.sitio, p.cantidad AS cantidadPrestada, ' +
       RETURN_QTY_SQL + ' AS cantidadDevuelta, ' + BALANCE_SQL + ' AS cantidad, ' +
       BALANCE_SQL + ' AS saldoPendiente, ' + RAW_BALANCE_SQL + ' AS saldoCalculado, ' +
@@ -352,6 +352,7 @@ async function getLoanReturns(scope, query = {}) {
       'r.fecha_devolucion AS fecha, r.cantidad_devuelta AS cantidadDevuelta, r.personal_devuelve AS personalDevuelve, ' +
       'r.sitio_origen AS sitioOrigen, r.condicion_material AS condicion, r.observaciones, ' +
       'r.estatus_validacion AS estatus, r.fecha_resolucion AS fechaResolucion, r.observaciones_validacion AS observacionesValidacion, ' +
+      'r.linea_folio AS linea,r.id_ubicacion_receptora_ns AS idUbicacionReceptoraNs,r.almacen_receptor AS almacenReceptor, ' +
       'p.empresa, p.responsable, p.nombre_articulo AS articulo, p.id_articulo_ns AS idArticuloNs, p.ag' +
       from + ' ORDER BY r.fecha_devolucion DESC,r.id_devolucion DESC LIMIT ? OFFSET ?', [...args,PAGE_SIZE,offset]),
     db.query('SELECT COUNT(*) AS total' + from,args)

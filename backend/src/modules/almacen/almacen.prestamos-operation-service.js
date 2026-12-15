@@ -8,6 +8,9 @@ const crypto = require('node:crypto');
 const { mexicoCityDate } = require('../../utils/temporal');
 
 const CREATE_PERMISSION = 'ALMACEN_PRESTAMOS_OPERACIONES_REGISTRAR.CREAR';
+const RETURN_PERMISSION = 'ALMACEN_PRESTAMOS_OPERACIONES_DEVOLVER.CREAR';
+const EDIT_PERMISSION = 'ALMACEN_PRESTAMOS_OPERACIONES_CORREGIR.EDITAR';
+const CANCEL_PERMISSION = 'ALMACEN_PRESTAMOS_OPERACIONES_CANCELAR.DESACTIVAR';
 const DESTINATION = 'Almacén Préstamos';
 const MAX_LINES = 100;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -81,6 +84,42 @@ function normalizePayload(input) {
     return {idArticuloNs:id,cantidad:formatUnits(decimalUnits(item.cantidad,'Cantidad',true))};
   }).sort((a,b) => BigInt(a.idArticuloNs) < BigInt(b.idArticuloNs) ? -1 : 1);
   return normalized;
+}
+function companyKey(value) {
+  return String(value == null ? '' : value).normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[\s.,]/g, '');
+}
+
+function authorizedLoan(scope,row) {
+  const matches=(scope?.subsidiaries||[]).filter(s=>
+    (scope?.subsidiaryIds||[]).includes(String(s.id)) &&
+    (row.idSubsidiariaNs==null||String(s.id)===String(row.idSubsidiariaNs)) &&
+    [s.domain,String(s.id),...(s.aliases||[])].some(x=>companyKey(x)===companyKey(row.empresa)));
+  if(matches.length!==1)throw error('Préstamo no disponible en tu alcance.',404,'ALMACEN_PRESTAMOS_NOT_FOUND');
+  return matches[0];
+}
+function condition(value){
+  if(!['FUNCIONAL','DAÑADO'].includes(value))throw error('Condición física: FUNCIONAL o DAÑADO.');
+  return value;
+}
+function optionalText(value,max,name){return value==null||value===''?null:text(value,max,name);}
+function normalizeReturn(input){
+  object(input,['solicitudId','personalDevuelve','sitioOrigen','items'],'Devolución');
+  const out={solicitudId:uuid(input.solicitudId,'solicitudId'),personalDevuelve:text(input.personalDevuelve,255,'Personal'),
+    sitioOrigen:text(input.sitioOrigen,500,'Sitio')};
+  if(!Array.isArray(input.items)||!input.items.length||input.items.length>MAX_LINES)throw error('Cantidad de líneas inválida.');
+  const seen=new Set();
+  out.items=input.items.map(item=>{
+    object(item,['idPrestamo','cantidad','condicion','idUbicacionReceptoraNs','observaciones'],'Devolución');
+    const id=articleId(item.idPrestamo),cond=condition(item.condicion),key=id+':'+cond;
+    if(seen.has(key))throw error('Línea duplicada.');seen.add(key);
+    const dest=optionalText(item.idUbicacionReceptoraNs,50,'Almacén receptor');
+    if(cond==='DAÑADO'&&!dest)throw error('Selecciona el almacén de Obsoletos.');
+    if(cond==='FUNCIONAL'&&dest)throw error('El material funcional regresa al almacén original.');
+    return {idPrestamo:id,cantidad:formatUnits(decimalUnits(item.cantidad,'Cantidad',true)),
+      condicion:cond,idUbicacionReceptoraNs:dest,observaciones:optionalText(item.observaciones,4000,'Observaciones')};
+  }).sort((a,b)=>a.idPrestamo===b.idPrestamo?a.condicion.localeCompare(b.condicion):BigInt(a.idPrestamo)<BigInt(b.idPrestamo)?-1:1);
+  return out;
 }
 function actorId(req) {
   const info = req && req.informationAccess;
@@ -188,7 +227,7 @@ function createLoanService(db, {activeSource,catalogLot,hasPermission,today=mexi
         'SELECT CAST(id_articulo_ns AS CHAR) AS idArticuloNs, ' +
         'SUM(CASE WHEN id_lote_inventario_salida=? THEN cantidad ELSE 0 END) AS reservado, ' +
         'SUM(CASE WHEN NOT (id_lote_inventario_salida <=> ?) THEN 1 ELSE 0 END) AS cortesPendientes ' +
-        'FROM almacen_ns_prestamos WHERE folio_prestamo IS NOT NULL AND id_lote_inventario_conciliado IS NULL ' +
+        "FROM almacen_ns_prestamos WHERE folio_prestamo IS NOT NULL AND estatus_operativo='ACTIVO' AND id_lote_inventario_conciliado IS NULL " +
         'AND id_subsidiaria_ns=? AND id_ubicacion_origen_ns=? AND id_articulo_ns IN ('+slots+') GROUP BY id_articulo_ns',
         [source.loteImportacion,source.loteImportacion,input.idSubsidiariaNs,input.idUbicacionNs,...ids]
       );
@@ -261,6 +300,200 @@ function createLoanService(db, {activeSource,catalogLot,hasPermission,today=mexi
       if (!discard) conn.release();
     }
   }
-  return {createLoan};
+  // Operaciones de escritura: identidad y permiso independientes de lectura.
+  async function transaction(req,permission,work){
+    const actor=actorId(req),conn=await db.getConnection();
+    let began=false,discard=false;
+    try{
+      if(!await hasPermission(actor,permission,conn))throw error('Permiso de operación requerido.',403,'FUNCTIONAL_PERMISSION_DENIED');
+      await conn.beginTransaction();began=true;
+      const result=await work(conn,actor);
+      await conn.commit();began=false;return result;
+    }catch(e){
+      if(began)try{await conn.rollback();}catch{discard=true;conn.destroy();}
+      if(['ER_BAD_FIELD_ERROR','ER_NO_SUCH_TABLE'].includes(e?.code))throw error('Aplica primero los SQL de Préstamos.',409,'ALMACEN_PRESTAMOS_SCHEMA_REQUIRED');
+      if(['ER_LOCK_DEADLOCK','ER_LOCK_WAIT_TIMEOUT','ER_DUP_ENTRY'].includes(e?.code))throw error('Conflicto concurrente. Reintenta la misma solicitud.',409,'ALMACEN_PRESTAMOS_RETRY');
+      throw e;
+    }finally{if(!discard)conn.release();}
+  }
+  const parentColumns='CAST(id_prestamo AS CHAR) AS idPrestamo,CAST(id_articulo_ns AS CHAR) AS idArticuloNs, '+
+    'folio_prestamo AS folio,linea_folio AS linea,empresa,fecha_evento AS fecha,cantidad, '+
+    'id_subsidiaria_ns AS idSubsidiariaNs,id_ubicacion_origen_ns AS idUbicacionNs,almacen_origen AS almacenOrigen, '+
+    'almacen_destino AS almacenDestino,estatus_operativo AS estatus,id_lote_inventario_conciliado AS loteConciliado, '+
+    'responsable,id_usuario_responsable AS idUsuarioResponsable,sitio,ag,nombre_articulo AS articulo';
+  async function lockParents(conn,scope,ids){
+    const [rows]=await conn.query('SELECT '+parentColumns+' FROM almacen_ns_prestamos WHERE id_prestamo IN ('+
+      idList(ids)+') ORDER BY id_prestamo FOR UPDATE',ids);
+    if(rows.length!==ids.length)throw error('Préstamo no disponible.',404,'ALMACEN_PRESTAMOS_NOT_FOUND');
+    return new Map(rows.map(r=>[String(r.idPrestamo),{...r,subsidiary:authorizedLoan(scope,r)}]));
+  }
+  async function lockReturns(conn,ids){
+    const [rows]=await conn.query('SELECT CAST(id_devolucion AS CHAR) AS idDevolucion,CAST(id_prestamo AS CHAR) AS idPrestamo, '+
+      'folio_devolucion AS folio,linea_folio AS linea,cantidad_devuelta AS cantidad,condicion_material AS condicion, '+
+      'estatus_validacion AS estatus,fecha_devolucion AS fecha,id_ubicacion_receptora_ns AS idUbicacionReceptoraNs, '+
+      'almacen_receptor AS almacenReceptor,observaciones,personal_devuelve AS personalDevuelve,sitio_origen AS sitioOrigen, '+
+      'created_by AS actor,hash_solicitud AS hashSolicitud FROM almacen_ns_prestamos_devoluciones WHERE id_prestamo IN ('+
+      idList(ids)+') ORDER BY id_prestamo,id_devolucion FOR UPDATE',ids);
+    return rows;
+  }
+  function pending(parent,returns,exclude=null){
+    if(parent.estatus!=='ACTIVO'||parent.cantidad==null)throw error('Préstamo inactivo o inconsistente.',409,'ALMACEN_PRESTAMOS_SALDO_INVALID');
+    let units=decimalUnits(parent.cantidad,'Cantidad original');
+    for(const r of returns)if(String(r.idPrestamo)===String(parent.idPrestamo)&&r.estatus==='VALIDADA'&&String(r.idDevolucion)!==exclude)
+      units-=decimalUnits(r.cantidad,'Cantidad devuelta');
+    if(units<0n)throw error('Saldo histórico inconsistente.',409,'ALMACEN_PRESTAMOS_SALDO_INVALID');
+    return units;
+  }
+  async function warehouse(conn,scope,sub,loc,obsoleto=false){
+    const source=await activeSource(scope,conn);
+    if(!source?.loaded)throw error('No existe corte con ubicaciones autorizadas.',409,'ALMACEN_PRESTAMOS_WAREHOUSE_INVALID');
+    const [rows]=await conn.query('SELECT DISTINCT almacen_ubicacion AS almacen FROM almacen_ns_inventario '+
+      'WHERE id_lote=? AND id_subsidiaria_ns=? AND id_ubicacion_ns=? AND almacen_ubicacion IS NOT NULL',[source.loteImportacion,sub,loc]);
+    const names=new Set(rows.map(r=>String(r.almacen||'').trim()).filter(Boolean));
+    if(names.size!==1)throw error('Almacén no identificado en el corte.',409,'ALMACEN_PRESTAMOS_WAREHOUSE_INVALID');
+    const name=[...names][0];
+    if(obsoleto&&!companyKey(name).includes('OBSOLETO'))throw error('El material dañado sólo regresa a Obsoletos.',409,'ALMACEN_PRESTAMOS_WAREHOUSE_INVALID');
+    return {id:loc,name,lote:source.loteImportacion};
+  }
+  async function destination(conn,scope,parent,item){
+    if(!parent.idUbicacionNs||!parent.almacenOrigen||!parent.idArticuloNs)
+      throw error('Identifica el artículo y el almacén original del préstamo histórico.',409,'ALMACEN_PRESTAMOS_ORIGEN_REQUIRED');
+    if(item.condicion==='FUNCIONAL')return {id:parent.idUbicacionNs,name:parent.almacenOrigen};
+    if(!item.idUbicacionReceptoraNs)throw error('Selecciona Obsoletos.');
+    return warehouse(conn,scope,String(parent.subsidiary.id),item.idUbicacionReceptoraNs,true);
+  }
+  const appendHistory="JSON_ARRAY_APPEND(COALESCE(historial_operativo,JSON_ARRAY()),'$',CAST(? AS JSON))";
+  const event=(tipo,actor,motivo,antes,despues)=>JSON.stringify({tipo,actor,motivo,fechaUtc:new Date().toISOString(),antes,despues});
+  function returnResponse(folio,rows,repetido){
+    return {ok:true,repetido,folio,items:rows.map(r=>({idDevolucion:String(r.idDevolucion),idPrestamo:String(r.idPrestamo),
+      linea:Number(r.linea),cantidad:String(r.cantidad),condicion:r.condicion,estatus:r.estatus,fecha:r.fecha,
+      idUbicacionReceptoraNs:r.idUbicacionReceptoraNs,almacenReceptor:r.almacenReceptor}))};
+  }
+  async function createReturn(scope,body,req){
+    const input=normalizeReturn(body);
+    return transaction(req,RETURN_PERMISSION,async(conn,actor)=>{
+      const ids=[...new Set(input.items.map(x=>x.idPrestamo))],folio='DEV-'+sha(JSON.stringify([actor,input.solicitudId])).slice(0,32).toUpperCase();
+      const digest=sha(JSON.stringify(input)),parents=await lockParents(conn,scope,ids);
+      if(new Set([...parents.values()].map(x=>String(x.subsidiary.id))).size!==1)throw error('Un folio corresponde a una subsidiaria.');
+      const returns=await lockReturns(conn,ids);
+      const existing=returns.filter(r=>r.folio===folio).sort((a,b)=>Number(a.linea)-Number(b.linea));
+      if(existing.length){
+        if(existing.length!==input.items.length||existing.some(r=>r.hashSolicitud!==digest||Number(r.actor)!==actor))
+          throw error('Solicitud de devolución reutilizada.',409,'ALMACEN_PRESTAMOS_REQUEST_CONFLICT');
+        return returnResponse(folio,existing,true);
+      }
+      // La misma solicitud con otros padres nunca puede crear otro folio.
+      const [collision]=await conn.query('SELECT id_devolucion FROM almacen_ns_prestamos_devoluciones WHERE folio_devolucion=? LIMIT 1',[folio]);
+      if(collision.length)throw error('Solicitud de devolución reutilizada.',409,'ALMACEN_PRESTAMOS_REQUEST_CONFLICT');
+      const requested=new Map(),destinations=[],date=today();
+      for(const item of input.items){
+        const parent=parents.get(item.idPrestamo),total=(requested.get(item.idPrestamo)||0n)+decimalUnits(item.cantidad,'Cantidad',true);
+        if(total>pending(parent,returns))throw error('La devolución supera el saldo.',409,'ALMACEN_PRESTAMOS_SALDO_INSUFICIENTE',{idPrestamo:item.idPrestamo});
+        if(parent.fecha&&parent.fecha>date)throw error('Fecha original posterior a la devolución.',409);
+        requested.set(item.idPrestamo,total);
+        destinations.push(await destination(conn,scope,parent,item));
+      }
+      const columns=['id_prestamo','folio_devolucion','linea_folio','fecha_devolucion','cantidad_devuelta','personal_devuelve',
+        'sitio_origen','condicion_material','observaciones','estatus_validacion','resuelto_por','fecha_resolucion','created_by',
+        'updated_by','hash_solicitud','id_ubicacion_receptora_ns','almacen_receptor'];
+      const values=input.items.map((x,i)=>[x.idPrestamo,folio,i+1,date,x.cantidad,input.personalDevuelve,input.sitioOrigen,
+        x.condicion,x.observaciones,'VALIDADA',actor,actor,actor,digest,destinations[i].id,destinations[i].name]);
+      const [write]=await conn.query('INSERT INTO almacen_ns_prestamos_devoluciones ('+columns.join(',')+') VALUES '+
+        values.map(()=>'(?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(3),?,?,?,?,?)').join(','),values.flat());
+      if(Number(write.affectedRows)!==values.length)throw new Error('Devolución incompleta.');
+      const saved=(await lockReturns(conn,ids)).filter(r=>r.folio===folio).sort((a,b)=>Number(a.linea)-Number(b.linea));
+      if(saved.length!==values.length)throw new Error('No se verificó la devolución.');
+      return returnResponse(folio,saved,false);
+    });
+  }
+  async function changeReturn(scope,idValue,body,req){
+    const id=articleId(idValue);
+    object(body,['cantidad','condicion','idUbicacionReceptoraNs','observaciones','estatus','motivo'],'Corrección');
+    const motivo=text(body.motivo,1000,'Motivo'),status=body.estatus;
+    if(!['VALIDADA','RECHAZADA','CANCELADA'].includes(status))throw error('Estatus inválido.');
+    return transaction(req,EDIT_PERMISSION,async(conn,actor)=>{
+      const [lookup]=await conn.query('SELECT CAST(id_prestamo AS CHAR) AS idPrestamo FROM almacen_ns_prestamos_devoluciones WHERE id_devolucion=CAST(? AS UNSIGNED)',[id]);
+      if(lookup.length!==1)throw error('Devolución no disponible.',404);
+      const pid=String(lookup[0].idPrestamo),parent=(await lockParents(conn,scope,[pid])).get(pid);
+      const returns=await lockReturns(conn,[pid]),before=returns.find(r=>String(r.idDevolucion)===id);
+      if(!before||parent.estatus!=='ACTIVO')throw error('Devolución no disponible.',409);
+      if(parent.loteConciliado)throw error('La salida ya se concilió; revisa inventario antes de corregir.',409,'ALMACEN_PRESTAMOS_CONCILIACION_PENDIENTE');
+      const item={cantidad:body.cantidad==null?String(before.cantidad):formatUnits(decimalUnits(body.cantidad,'Cantidad',true)),
+        condicion:body.condicion==null?condition(before.condicion):condition(body.condicion),
+        observaciones:body.observaciones===undefined?before.observaciones:optionalText(body.observaciones,4000,'Observaciones')};
+      if(status==='VALIDADA'&&decimalUnits(item.cantidad,'Cantidad',true)>pending(parent,returns,id))
+        throw error('La corrección supera el saldo.',409,'ALMACEN_PRESTAMOS_SALDO_INSUFICIENTE');
+      const dest=status==='VALIDADA'?await destination(conn,scope,parent,{...item,idUbicacionReceptoraNs:
+        optionalText(body.idUbicacionReceptoraNs,50,'Almacén')||(item.condicion==='DAÑADO'&&before.condicion==='DAÑADO'?before.idUbicacionReceptoraNs:null)}):
+        {id:before.idUbicacionReceptoraNs,name:before.almacenReceptor};
+      const after={...item,estatus:status,idUbicacionReceptoraNs:dest.id,almacenReceptor:dest.name};
+      await conn.query('UPDATE almacen_ns_prestamos_devoluciones SET cantidad_devuelta=?,condicion_material=?,observaciones=?, '+
+        'estatus_validacion=?,resuelto_por=?,fecha_resolucion=UTC_TIMESTAMP(3),observaciones_validacion=?, '+
+        'id_ubicacion_receptora_ns=?,almacen_receptor=?,updated_by=?,historial_operativo='+appendHistory+
+        ' WHERE id_devolucion=CAST(? AS UNSIGNED)',[item.cantidad,item.condicion,item.observaciones,status,actor,motivo,
+          dest.id,dest.name,actor,event('CORRECCION_DEVOLUCION',actor,motivo,before,after),id]);
+      return {ok:true,idDevolucion:id,...after};
+    });
+  }
+  async function folioParents(conn,scope,id){
+    const [anchor]=await conn.query('SELECT folio_prestamo AS folio FROM almacen_ns_prestamos WHERE id_prestamo=CAST(? AS UNSIGNED)',[id]);
+    if(anchor.length!==1)throw error('Préstamo no disponible.',404);
+    let ids=[id];
+    if(anchor[0].folio){
+      const [rows]=await conn.query('SELECT CAST(id_prestamo AS CHAR) AS idPrestamo FROM almacen_ns_prestamos WHERE folio_prestamo=? ORDER BY id_prestamo',[anchor[0].folio]);
+      ids=rows.map(r=>String(r.idPrestamo));
+    }
+    return lockParents(conn,scope,ids);
+  }
+  async function cancelLoan(scope,idValue,body,req){
+    const id=articleId(idValue);object(body,['motivo'],'Cancelación');
+    const motivo=text(body.motivo,1000,'Motivo');
+    return transaction(req,CANCEL_PERMISSION,async(conn,actor)=>{
+      const parents=await folioParents(conn,scope,id),ids=[...parents.keys()],returns=await lockReturns(conn,ids);
+      if(returns.length||[...parents.values()].some(r=>r.loteConciliado))throw error('No se cancela un préstamo con devoluciones o conciliación.',409,'ALMACEN_PRESTAMOS_CANCEL_DENIED');
+      for(const r of parents.values()){
+        if(r.estatus==='CANCELADO')continue;
+        await conn.query("UPDATE almacen_ns_prestamos SET estatus_operativo='CANCELADO',updated_by=?,historial_operativo="+appendHistory+
+          ' WHERE id_prestamo=CAST(? AS UNSIGNED)',[actor,event('CANCELACION',actor,motivo,{estatus:r.estatus},{estatus:'CANCELADO'}),r.idPrestamo]);
+      }
+      return {ok:true,folio:[...parents.values()][0].folio||'HIST-'+id,estatus:'CANCELADO',lineas:ids.length};
+    });
+  }
+  async function changeResponsible(scope,idValue,body,req){
+    const id=articleId(idValue);object(body,['responsable','idUsuarioResponsable','motivo'],'Responsable');
+    const name=text(body.responsable,255,'Responsable'),motivo=text(body.motivo,1000,'Motivo');
+    const uid=body.idUsuarioResponsable==null?null:articleId(body.idUsuarioResponsable);
+    return transaction(req,EDIT_PERMISSION,async(conn,actor)=>{
+      const parents=await folioParents(conn,scope,id),returns=await lockReturns(conn,[...parents.keys()]);
+      if(![...parents.values()].some(r=>r.estatus==='ACTIVO'&&pending(r,returns)>0n))throw error('No hay saldo activo.',409);
+      if(uid){
+        const [users]=await conn.query('SELECT nombre,empresa FROM usuarios WHERE id_SB=CAST(? AS UNSIGNED) AND estado=1',[uid]);
+        if(users.length!==1||companyKey(users[0].nombre)!==companyKey(name)||
+           [...parents.values()].some(r=>![r.subsidiary.domain,...(r.subsidiary.aliases||[])].some(a=>companyKey(a)===companyKey(users[0].empresa))))
+          throw error('Usuario activo y empresa no coinciden.',409);
+      }
+      for(const r of parents.values()){
+        if(r.estatus!=='ACTIVO'||pending(r,returns)===0n)continue;
+        await conn.query('UPDATE almacen_ns_prestamos SET responsable=?,id_usuario_responsable=?,updated_by=?,historial_operativo='+appendHistory+
+          ' WHERE id_prestamo=CAST(? AS UNSIGNED)',[name,uid,actor,event('CAMBIO_RESPONSABLE',actor,motivo,
+            {responsable:r.responsable,idUsuarioResponsable:r.idUsuarioResponsable},{responsable:name,idUsuarioResponsable:uid}),r.idPrestamo]);
+      }
+      return {ok:true,responsable:name,idUsuarioResponsable:uid};
+    });
+  }
+  async function linkHistoricalOrigin(scope,idValue,body,req){
+    const id=articleId(idValue);object(body,['idUbicacionNs','motivo'],'Origen histórico');
+    const loc=text(body.idUbicacionNs,50,'Almacén'),motivo=text(body.motivo,1000,'Evidencia');
+    return transaction(req,EDIT_PERMISSION,async(conn,actor)=>{
+      const p=(await lockParents(conn,scope,[id])).get(id);
+      if(p.folio||p.estatus!=='ACTIVO'||p.idUbicacionNs||!p.idArticuloNs)throw error('Sólo se identifica el origen faltante de un histórico con artículo identificado.',409);
+      const dest=await warehouse(conn,scope,String(p.subsidiary.id),loc);
+      await conn.query('UPDATE almacen_ns_prestamos SET id_subsidiaria_ns=?,id_ubicacion_origen_ns=?,almacen_origen=?,updated_by=?,historial_operativo='+appendHistory+
+        ' WHERE id_prestamo=CAST(? AS UNSIGNED)',[String(p.subsidiary.id),loc,dest.name,actor,event('ORIGEN_HISTORICO',actor,motivo,
+          {almacenOrigen:null},{idUbicacionNs:loc,almacenOrigen:dest.name,loteVerificado:dest.lote}),id]);
+      return {ok:true,folio:'HIST-'+id,almacenOrigen:dest.name,idUbicacionNs:loc};
+    });
+  }
+  return {createLoan,createReturn,changeReturn,cancelLoan,changeResponsible,linkHistoricalOrigin};
 }
-module.exports = {createLoanService,normalizePayload,decimalUnits,formatUnits,CREATE_PERMISSION,MAX_LINES};
+module.exports = {createLoanService,normalizePayload,normalizeReturn,decimalUnits,formatUnits,companyKey,authorizedLoan,CREATE_PERMISSION,RETURN_PERMISSION,EDIT_PERMISSION,CANCEL_PERMISSION,MAX_LINES};
