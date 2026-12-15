@@ -15,6 +15,7 @@ const { startInstalacionesAdministracionCalculadosJob, stopInstalacionesAdminist
 const { startCobranzaUniFkValidatorJob, stopCobranzaUniFkValidatorJob } = require('./jobs/cobranzaUniFkValidator.job');
 const {startJob:startInt9DailyJob,stopJob:stopInt9DailyJob}=require('./jobs/instalacionesProgramacionAuditoria.job');
 const storageSchema = require('./services/storage/storage-schema.service');
+const {startAlmacenPrestamosJob,stopAlmacenPrestamosJob}=require('./jobs/almacenPrestamos.job');
 
 let server = null;
 // Los jobs de negocio se activan una sola vez por proceso, aun cuando Aiven
@@ -109,6 +110,9 @@ function startScheduledJobs(databaseReady) {
     logger.error('No fue posible iniciar calculados diarios de Instalaciones Administracion.',error);
   }
 
+  try {startAlmacenPrestamosJob();}
+  catch(error){logger.error('[ALMACEN_PRESTAMOS] No fue posible iniciar el job.',error);}
+
   try {startInt9DailyJob();}
   catch(error){logger.error('[INT9] No fue posible iniciar conciliacion nocturna.',error);}
 
@@ -194,6 +198,7 @@ function registerShutdownHandlers() {
       stopInstalacionesAdministracionCalculadosJob();
       stopCobranzaUniFkValidatorJob();
       stopInt9DailyJob();
+      stopAlmacenPrestamosJob();
       await db.close();
       logger.info('Servidor y pool MySQL cerrados correctamente.');
       process.exit(0);

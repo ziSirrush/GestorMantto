@@ -66,7 +66,7 @@ function formatUnits(units) {
   return sign + String(abs / 10000n) + '.' + String(abs % 10000n).padStart(4,'0');
 }
 function normalizePayload(input) {
-  object(input,['solicitudId','loteInventario','idSubsidiariaNs','idUbicacionNs','responsable','sitio','items'],'Préstamo');
+  object(input,['solicitudId','loteInventario','idSubsidiariaNs','idUbicacionNs','responsable','sitio','items','idUsuarioResponsable'],'Préstamo');
   const normalized = {
     solicitudId:uuid(input.solicitudId,'solicitudId'),
     loteInventario:uuid(input.loteInventario,'loteInventario'),
@@ -75,6 +75,7 @@ function normalizePayload(input) {
     responsable:text(input.responsable,255,'Responsable'),
     sitio:text(input.sitio,500,'Sitio')
   };
+  if(input.idUsuarioResponsable!=null) normalized.idUsuarioResponsable=articleId(input.idUsuarioResponsable);
   if (!Array.isArray(input.items) || !input.items.length || input.items.length > MAX_LINES)
     throw error('Enviar entre 1 y ' + MAX_LINES + ' artículos.');
   const seen = new Set();
@@ -219,6 +220,7 @@ function createLoanService(db, {activeSource,catalogLot,hasPermission,today=mexi
         await conn.commit(); transaction=false;
         return response(existing,true);
       }
+      if(input.idUsuarioResponsable)await validateResponsible(conn,scope,input.idSubsidiariaNs,input.idUsuarioResponsable,input.responsable);
       const date = today();
       if (!source?.loaded || source.loteImportacion !== input.loteInventario || source.fechaCorte !== date)
         throw error('Se requiere el corte activo del día. Actualiza el inventario y reintenta.',409,'ALMACEN_PRESTAMOS_CORTE_INVALID');
@@ -275,7 +277,7 @@ function createLoanService(db, {activeSource,catalogLot,hasPermission,today=mexi
       }
       const columns = [
         'folio_prestamo','linea_folio','id_articulo_ns','nombre_articulo','numero_parte_fabricante_original',
-        'categoria_articulo','codigo','empresa','fecha_evento','ag','responsable','sitio','cantidad',
+        'categoria_articulo','codigo','empresa','fecha_evento','ag','responsable','id_usuario_responsable','sitio','cantidad',
         'id_subsidiaria_ns','id_ubicacion_origen_ns','almacen_origen','almacen_destino',
         'id_lote_inventario_salida','stock_corte_salida','hash_solicitud','created_by','updated_by'
       ];
@@ -284,7 +286,7 @@ function createLoanService(db, {activeSource,catalogLot,hasPermission,today=mexi
         const ag = cat?.ag || null;
         return [
           folio,i+1,item.idArticuloNs,row.articulo,ag,cat?.categoria || null,ag || item.idArticuloNs,
-          company,date,ag,input.responsable,input.sitio,item.cantidad,input.idSubsidiariaNs,input.idUbicacionNs,
+          company,date,ag,input.responsable,input.idUsuarioResponsable||null,input.sitio,item.cantidad,input.idSubsidiariaNs,input.idUbicacionNs,
           warehouse,DESTINATION,source.loteImportacion,formatUnits(decimalUnits(row.fisico,'Existencia del corte')),
           digest,actor,actor
         ];
@@ -311,6 +313,13 @@ function createLoanService(db, {activeSource,catalogLot,hasPermission,today=mexi
     } finally {
       if (!discard) conn.release();
     }
+  }
+  async function validateResponsible(conn,scope,subsidiaryId,uid,name){
+    const sub=(scope.subsidiaries||[]).find(s=>String(s.id)===String(subsidiaryId));
+    const [users]=await conn.query('SELECT nombre,empresa FROM usuarios WHERE id_SB=CAST(? AS UNSIGNED) AND estado=1',[uid]);
+    if(!sub||users.length!==1||companyKey(users[0].nombre)!==companyKey(name)||
+       ![sub.domain,...(sub.aliases||[])].some(a=>companyKey(a)===companyKey(users[0].empresa)))
+      throw error('Usuario activo y empresa no coinciden.',409);
   }
   // Operaciones de escritura: identidad y permiso independientes de lectura.
   async function transaction(req,permission,work){
@@ -479,12 +488,8 @@ function createLoanService(db, {activeSource,catalogLot,hasPermission,today=mexi
     return transaction(req,EDIT_PERMISSION,async(conn,actor)=>{
       const parents=await folioParents(conn,scope,id),returns=await lockReturns(conn,[...parents.keys()]);
       if(![...parents.values()].some(r=>r.estatus==='ACTIVO'&&pending(r,returns)>0n))throw error('No hay saldo activo.',409);
-      if(uid){
-        const [users]=await conn.query('SELECT nombre,empresa FROM usuarios WHERE id_SB=CAST(? AS UNSIGNED) AND estado=1',[uid]);
-        if(users.length!==1||companyKey(users[0].nombre)!==companyKey(name)||
-           [...parents.values()].some(r=>![r.subsidiary.domain,...(r.subsidiary.aliases||[])].some(a=>companyKey(a)===companyKey(users[0].empresa))))
-          throw error('Usuario activo y empresa no coinciden.',409);
-      }
+      if(uid)for(const sub of new Set([...parents.values()].map(r=>String(r.subsidiary.id))))
+        await validateResponsible(conn,scope,sub,uid,name);
       for(const r of parents.values()){
         if(r.estatus!=='ACTIVO'||pending(r,returns)===0n)continue;
         await conn.query('UPDATE almacen_ns_prestamos SET responsable=?,id_usuario_responsable=?,updated_by=?,historial_operativo='+appendHistory+

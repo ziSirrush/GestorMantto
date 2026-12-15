@@ -479,6 +479,16 @@ async function getLoanVoucher(scope,tipo,folio){
   return {ok:true,tipo,folio,rows};
 }
 
+// Uso exclusivamente interno del job. Los candidatos se vuelven a validar
+// contra el Guard de dominio y el permiso visual antes de emitir.
+async function getLoanReminderCandidates(conn=db){
+  const [rows]=await conn.query('SELECT DISTINCT CAST(p.id_usuario_responsable AS CHAR) AS idUsuario,p.empresa,'+
+    'p.id_subsidiaria_ns AS idSubsidiariaNs FROM almacen_ns_prestamos p '+RETURN_JOIN+
+    ' INNER JOIN usuarios u ON u.id_SB=p.id_usuario_responsable AND u.estado=1 '+
+    "WHERE p.estatus_operativo='ACTIVO' AND "+RAW_BALANCE_SQL+' > 0 AND p.id_usuario_responsable IS NOT NULL');
+  return rows;
+}
+
 async function getPendingCompanyAssignments(scope) {
   const [rows] = await db.query(
     `SELECT TRIM(p.responsable) AS responsable, COUNT(*) AS registros
@@ -545,7 +555,7 @@ module.exports = {
   getLoanSummary,
   getLoans,
   getLoanReturns,
-  getLoanMetrics,getLoanReconciliation,getReconciliationMovements,getLoanVoucher,renderVoucherHtml,
+  getLoanMetrics,getLoanReconciliation,getReconciliationMovements,getLoanVoucher,renderVoucherHtml,getLoanReminderCandidates,
   getPendingCompanyAssignments,
   assignLoanCompany
 };
