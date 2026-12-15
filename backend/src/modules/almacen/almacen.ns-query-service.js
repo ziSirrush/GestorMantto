@@ -9,6 +9,8 @@
 const crypto = require('crypto');
 const db = require('../../config/db');
 const loanQueries = require('./almacen.prestamos-query-service');
+const {companyKey,getLoanReservations,loanStockState,formatUnits}=require('./almacen.prestamos-operation-service');
+const {mexicoCityDate}=require('../../utils/temporal');
 
 const SOURCE_TYPES = Object.freeze({ inventory:'INVENTARIO_230', catalog:'CATALOGO_ARTICULOS' });
 const PAGE_SIZE = 30;
@@ -349,11 +351,65 @@ async function getStock(scope,query={}) {
 function operationalUnavailable(source,kind) {
   return {ok:true,source,available:false,kind,reason:'Las fuentes NetSuite aprobadas no contienen los campos necesarios para comprobar esta relacion.'};
 }
+
+// Consultas operativas del formulario. No se usa Inventario agrupado porque
+// su identidad es artículo/empresa y puede combinar almacenes distintos.
+async function getLoanUiContext(scope,{includeUsers=false}={}){
+  const source=await activeSource(scope);
+  const [warehouses]=source?.loaded?await db.query(
+    'SELECT id_subsidiaria_ns AS idSubsidiariaNs,id_ubicacion_ns AS idUbicacionNs,'+
+    "MAX(CONVERT(TRIM(almacen_ubicacion) USING utf8mb4) COLLATE utf8mb4_unicode_ci) AS almacen "+
+    'FROM almacen_ns_inventario WHERE id_lote=? AND id_subsidiaria_ns IN (?) '+
+    'GROUP BY id_subsidiaria_ns,id_ubicacion_ns HAVING COUNT(DISTINCT NULLIF(TRIM(almacen_ubicacion),\'\'))=1 '+
+    "AND SUM(CASE WHEN NULLIF(TRIM(almacen_ubicacion),'') IS NULL THEN 1 ELSE 0 END)=0 ORDER BY almacen",
+    [source.loteImportacion,scope.subsidiaryIds]):[[]];
+  const subsidiaries=(scope.subsidiaries||[]).filter(s=>scope.subsidiaryIds.includes(String(s.id)));
+  const aliases=[...new Set(subsidiaries.flatMap(s=>[s.domain,...(s.aliases||[])].map(companyKey)))];
+  let users=[];
+  if(includeUsers&&aliases.length){
+    const [rows]=await db.query("SELECT CAST(id_SB AS CHAR) AS idUsuario,nombre,empresa FROM usuarios WHERE estado=1 "+
+      "AND REPLACE(REPLACE(REPLACE(UPPER(CONVERT(TRIM(empresa) USING utf8mb4)) COLLATE utf8mb4_unicode_ci,'.',''),' ',''),',','') IN (?) ORDER BY nombre",[aliases]);
+    users=rows.flatMap(row=>{
+      const matched=subsidiaries.filter(s=>[s.domain,...(s.aliases||[])].some(a=>companyKey(a)===companyKey(row.empresa)));
+      return matched.length===1?[{idUsuario:String(row.idUsuario),nombre:row.nombre,idSubsidiariaNs:String(matched[0].id)}]:[];
+    });
+  }
+  const today=mexicoCityDate();
+  return {ok:true,source,today,corteVigente:Boolean(source?.loaded&&source.fechaCorte===today),
+    subsidiaries,warehouses:warehouses.map(row=>({...row,tipo:warehouseType(row.almacen)})),users};
+}
+async function getLoanStockPage(scope,query={}){
+  const sub=text(query.idSubsidiariaNs,50),loc=text(query.idUbicacionNs,50);
+  if(!sub||!loc||!scope.subsidiaryIds.includes(sub))throw error('Empresa o almacén fuera del alcance autorizado.',403,'ALMACEN_NS_SCOPE_UNRESOLVED');
+  const pg=pageValues(query,true),snap=await snapshot(scope),source=snap.source;
+  if(!source?.loaded)return {ok:true,source:null,rows:[],pagination:pagination(0,pg)};
+  const base=inventorySql(scope,source,snap.catalog);
+  const search=text(query.q),like='%'+search+'%';
+  const filter=' WHERE v.idSubsidiariaNs=? AND v.idUbicacionNs=? AND v.fisico>0'+
+    (search?' AND (v.articulo LIKE ? OR v.codigo LIKE ? OR v.ag LIKE ? OR CAST(v.idArticuloNs AS CHAR)=?)':'');
+  const args=[...base.params,sub,loc,...(search?[like,like,like,search]:[])];
+  const [rows,count]=await Promise.all([
+    db.query('SELECT CAST(v.idArticuloNs AS CHAR) AS idArticuloNs,v.articulo,v.ag,v.almacen,CAST(v.fisico AS CHAR) AS fisico FROM ('+
+      base.sql+') v'+filter+' ORDER BY v.articulo,v.idArticuloNs LIMIT ? OFFSET ?',[...args,pg.pageSize,pg.offset]),
+    db.query('SELECT COUNT(*) AS total FROM ('+base.sql+') v'+filter,args)
+  ]);
+  const reserved=await getLoanReservations(db,source.loteImportacion,sub,loc,rows[0].map(row=>String(row.idArticuloNs)));
+  const vigente=source.fechaCorte===mexicoCityDate();
+  return {ok:true,source,corteVigente:vigente,pagination:pagination(count[0][0]?.total,pg),
+    rows:rows[0].map(row=>{
+      const s=loanStockState(row,reserved.get(String(row.idArticuloNs)));
+      return {...row,reservado:formatUnits(s.reserved),disponible:s.blocked?null:formatUnits(s.available),
+        bloqueado:!vigente||s.blocked||s.available<=0n,
+        motivo:!vigente?'CORTE_NO_VIGENTE':s.prior?'CONCILIACION_PENDIENTE':s.blocked?'INCONSISTENTE':s.available<=0n?'SIN_EXISTENCIA':null};
+    })};
+}
+
 // Préstamos conserva el alcance por subsidiaria, pero usa su propia tabla Aiven.
 async function getLoanCatalogs(scope) {return loanQueries.getLoanCatalogs(scope);}
 async function getLoanSummary(scope,query={}) {return loanQueries.getLoanSummary(scope,query);}
 async function getLoans(scope,query={}) {return loanQueries.getLoans(scope,query);}
 async function getLoanReturns(scope,query={}) {return loanQueries.getLoanReturns(scope,query);}
+async function getLoanHistory(scope,id) {return loanQueries.getLoanHistory(scope,id);}
 async function getLoanMetrics(scope,query={}) {return loanQueries.getLoanMetrics(scope,query);}
 async function getLoanReconciliation(scope,query={}) {return loanQueries.getLoanReconciliation(scope,query,activeSource);}
 async function getReconciliationMovements(scope,id) {return loanQueries.getReconciliationMovements(scope,id,activeSource);}
@@ -426,6 +482,6 @@ async function getAuditSample(scope,query={}) {
 module.exports={
   readScope,activeSource,catalogLot,listSources,getDashboard,getInventory,getCatalogs,getCompany,
   getWarehouses,getTop,getStock,getStockReabasto,
-  getLoanCatalogs,getLoanSummary,getLoans,getLoanReturns,getLoanMetrics,getLoanReconciliation,getReconciliationMovements,getLoanVoucher,renderVoucherHtml:loanQueries.renderVoucherHtml,getLoanPendingCompanies,assignLoanCompany,getGuardCatalogs,getGuards,
+  getLoanCatalogs,getLoanSummary,getLoans,getLoanReturns,getLoanUiContext,getLoanStockPage,getLoanHistory,getLoanMetrics,getLoanReconciliation,getReconciliationMovements,getLoanVoucher,renderVoucherHtml:loanQueries.renderVoucherHtml,getLoanPendingCompanies,assignLoanCompany,getGuardCatalogs,getGuards,
   getAuditCatalogs,getAuditSample
 };

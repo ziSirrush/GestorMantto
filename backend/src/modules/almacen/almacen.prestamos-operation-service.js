@@ -153,6 +153,24 @@ function companyFor(scope, subsidiaryId) {
   return name;
 }
 const idList = ids => ids.map(() => 'CAST(? AS UNSIGNED)').join(',');
+async function getLoanReservations(conn,lot,subsidiary,location,ids){
+  if(!ids.length)return new Map();
+  const [rows]=await conn.query(
+    'SELECT CAST(id_articulo_ns AS CHAR) AS idArticuloNs, '+
+    'SUM(CASE WHEN id_lote_inventario_salida=? THEN cantidad ELSE 0 END) AS reservado, '+
+    'SUM(CASE WHEN NOT (id_lote_inventario_salida <=> ?) THEN 1 ELSE 0 END) AS cortesPendientes '+
+    "FROM almacen_ns_prestamos WHERE folio_prestamo IS NOT NULL AND estatus_operativo='ACTIVO' AND id_lote_inventario_conciliado IS NULL "+
+    'AND id_subsidiaria_ns=? AND id_ubicacion_origen_ns=? AND id_articulo_ns IN ('+idList(ids)+') GROUP BY id_articulo_ns',
+    [lot,lot,subsidiary,location,...ids]);
+  return new Map(rows.map(row=>[String(row.idArticuloNs),row]));
+}
+function loanStockState(row,reservation){
+  const physical=decimalUnits(row.fisico,'Existencia del corte');
+  const reserved=decimalUnits(reservation?.reservado??'0','Reserva');
+  const prior=Number(reservation?.cortesPendientes||0)>0;
+  const available=physical-reserved;
+  return {physical,reserved,available,prior,blocked:prior||physical<0n||reserved<0n||available<0n};
+}
 function response(rows, repeated) {
   return {
     ok:true, repetido:repeated, folio:rows[0].folio,
@@ -237,27 +255,15 @@ function createLoanService(db, {activeSource,catalogLot,hasPermission,today=mexi
       if (warehouses.size !== 1 || ![...warehouses][0])
         throw error('No se pudo identificar de manera unívoca el almacén de origen.',409,'ALMACEN_PRESTAMOS_WAREHOUSE_INVALID');
       const warehouse = [...warehouses][0];
-      const [reservations] = await conn.query(
-        'SELECT CAST(id_articulo_ns AS CHAR) AS idArticuloNs, ' +
-        'SUM(CASE WHEN id_lote_inventario_salida=? THEN cantidad ELSE 0 END) AS reservado, ' +
-        'SUM(CASE WHEN NOT (id_lote_inventario_salida <=> ?) THEN 1 ELSE 0 END) AS cortesPendientes ' +
-        "FROM almacen_ns_prestamos WHERE folio_prestamo IS NOT NULL AND estatus_operativo='ACTIVO' AND id_lote_inventario_conciliado IS NULL " +
-        'AND id_subsidiaria_ns=? AND id_ubicacion_origen_ns=? AND id_articulo_ns IN ('+slots+') GROUP BY id_articulo_ns',
-        [source.loteImportacion,source.loteImportacion,input.idSubsidiariaNs,input.idUbicacionNs,...ids]
-      );
-      const reservedById = new Map(reservations.map(row=>[String(row.idArticuloNs),row]));
-      for (const item of input.items) {
-        const row = stockById.get(item.idArticuloNs);
-        const reservation = reservedById.get(item.idArticuloNs);
-        if (Number(reservation?.cortesPendientes || 0)>0)
+      const reservedById=await getLoanReservations(conn,source.loteImportacion,input.idSubsidiariaNs,input.idUbicacionNs,ids);
+      for(const item of input.items){
+        const stockState=loanStockState(stockById.get(item.idArticuloNs),reservedById.get(item.idArticuloNs));
+        if(stockState.prior)
           throw error('Existe una reserva de un corte anterior sin conciliar.',409,'ALMACEN_PRESTAMOS_CONCILIACION_PENDIENTE',{idArticuloNs:item.idArticuloNs});
-        const physical = decimalUnits(row.fisico,'Existencia del corte');
-        const reserved = decimalUnits(reservation?.reservado ?? '0','Reserva');
-        const available = physical-reserved;
-        const requested = decimalUnits(item.cantidad,'Cantidad',true);
-        if (physical < 0n || reserved < 0n || available < requested)
+        const requested=decimalUnits(item.cantidad,'Cantidad',true);
+        if(stockState.blocked||stockState.available<requested)
           throw error('Existencia insuficiente para registrar el préstamo.',409,'ALMACEN_PRESTAMOS_STOCK_INSUFICIENTE',{
-            idArticuloNs:item.idArticuloNs,disponible:formatUnits(available>0n?available:0n),solicitado:item.cantidad
+            idArticuloNs:item.idArticuloNs,disponible:formatUnits(stockState.available>0n?stockState.available:0n),solicitado:item.cantidad
           });
       }
       // El AG y la categoria provienen del catalogo publicado, no del cliente.
@@ -570,4 +576,4 @@ function createLoanService(db, {activeSource,catalogLot,hasPermission,today=mexi
   }
   return {createLoan,createReturn,changeReturn,cancelLoan,changeResponsible,linkHistoricalOrigin,linkOv,confirmReconciliation};
 }
-module.exports = {createLoanService,normalizePayload,normalizeReturn,decimalUnits,formatUnits,companyKey,authorizedLoan,CREATE_PERMISSION,RETURN_PERMISSION,EDIT_PERMISSION,CANCEL_PERMISSION,OV_PERMISSION,RECONCILE_PERMISSION,parseOv,exactTransferReference,MAX_LINES};
+module.exports = {createLoanService,normalizePayload,normalizeReturn,decimalUnits,formatUnits,companyKey,authorizedLoan,CREATE_PERMISSION,RETURN_PERMISSION,EDIT_PERMISSION,CANCEL_PERMISSION,OV_PERMISSION,RECONCILE_PERMISSION,parseOv,exactTransferReference,getLoanReservations,loanStockState,MAX_LINES};
