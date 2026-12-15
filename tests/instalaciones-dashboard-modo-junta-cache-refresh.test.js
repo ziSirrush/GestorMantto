@@ -247,3 +247,30 @@ test('DS: proyecto y equipo tienen destinos independientes y conservan permisos 
   assert.doesNotMatch(deniedHtml,/data-idb-cor-report-project|data-equipment-reference|idb-cor-project-link|idb-cor-equipment-link/);
   assert.match(deniedHtml,/idb-cor-alert/);
 });
+
+test('Modo Junta: las etapas tienen scroll vertical independiente con encabezados fijos',()=>{
+  const {state,renderReportGroup_cor} = dashboardForMeetingTest();
+  const css = read('modules/instalaciones-dashboard/instalaciones-dashboard_cor.css');
+  const sections = ['01-SUS','02-OC','03-PM','04-M','05-PA','06-A','07-PE','08-T'].map(code=>({...paSection,codigo:code}));
+  for(const section of sections){
+    const row = {id_ins_fl:42,proyecto:'Proyecto',referencia_sitio:'EQ',estatus:section.codigo};
+    for(const mode of [false,true]){
+      state.meetingMode=mode;
+      state.permissions={reporte_abrir_detalle:true,reporte_editar:true};
+      state.report={section,rows:[row]};
+      const html=renderReportGroup_cor(section,[row],{});
+      assert.match(html,/<thead><tr><th>Proyecto<\/th><th>Equipo<\/th>/);
+      assert.match(html,/class="idb-cor-project-link"/);
+      assert.match(html,/class="idb-cor-equipment-link"/);
+      if(mode){
+        assert.match(html,/<div class="idb-cor-table-wrap idb-cor-meeting-table-wrap" tabindex="0" role="region" aria-label="Tabla de /);
+        assert.match(html,/data-idb-cor-cell-edit/);
+      }else{
+        assert.match(html,/<div class="idb-cor-table-wrap"><table/);
+        assert.doesNotMatch(html,/idb-cor-meeting-table-wrap/);
+      }
+    }
+  }
+  assert.match(css,/\.idb-cor-report-group>\.idb-cor-meeting-table-wrap\{[^}]*max-height:min\(60vh,540px\)[^}]*overflow:auto/);
+  assert.match(css,/\.idb-cor-table th\{[^}]*position:sticky;top:0;z-index:1/);
+});

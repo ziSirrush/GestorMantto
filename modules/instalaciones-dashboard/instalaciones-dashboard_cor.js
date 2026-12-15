@@ -1,7 +1,7 @@
 (function(){
   'use strict';
 
-  const VERSION_COR = '20261215-dashboard-junta-navegacion-v001';
+  const VERSION_COR = '20261215-dashboard-junta-scroll-v001';
   const API_BASE = (window.MANTTO_API_BASE || 'http://localhost:3001').replace(/\/$/, '');
   const AFL_CODE_COR = 'AFL';
   const AJUSTE_STATUS_COR = '06-A';
@@ -1361,10 +1361,13 @@
         (equipmentAttrs ? '<button type="button" class="idb-cor-equipment-link">' + equipment + '</button>' : equipment) + '</td>' + dynamic + '</tr>';
     }).join('') : emptyRow_cor(header.length, 'Sin equipos para esta sección y universo seleccionado.');
     const editHint = quickEditVisible ? ' · <span class="idb-cor-edit-hint">Edición rápida activa</span>' : '';
+    const tableWrap = state.meetingMode
+      ? 'class="idb-cor-table-wrap idb-cor-meeting-table-wrap" tabindex="0" role="region" aria-label="' + esc('Tabla de ' + sectionCode + ' · ' + section.nombre) + '"'
+      : 'class="idb-cor-table-wrap"';
     return '<div class="idb-cor-report-group" data-report-section="'+esc(sectionCode)+'">' +
       '<div class="idb-cor-note idb-cor-note-neutral">' + installationStatusBadge_cor(sectionCode) + ' · <strong>' + esc(section.nombre) + '</strong> · <span data-report-count>'+esc(formatInteger_cor(rows.length))+'</span> equipos' +
       (response.section_forced ? ' · Sección forzada por AFL' : '') + (response.vip_only?' · VIP':'') + editHint + '</div>' +
-      '<div class="idb-cor-table-wrap"><table class="idb-cor-table"><thead><tr>' + header.map(label => '<th>' + esc(label) + '</th>').join('') + '</tr></thead><tbody>' + body + '</tbody></table></div></div>';
+      '<div ' + tableWrap + '><table class="idb-cor-table"><thead><tr>' + header.map(label => '<th>' + esc(label) + '</th>').join('') + '</tr></thead><tbody>' + body + '</tbody></table></div></div>';
   }
 
   function renderReport_cor(response){
