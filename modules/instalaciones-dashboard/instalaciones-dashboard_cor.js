@@ -1,7 +1,7 @@
 (function(){
   'use strict';
 
-  const VERSION_COR = '20261124-dashboard-ajustadores-fl-v003';
+  const VERSION_COR = '20261215-dashboard-junta-navegacion-v001';
   const API_BASE = (window.MANTTO_API_BASE || 'http://localhost:3001').replace(/\/$/, '');
   const AFL_CODE_COR = 'AFL';
   const AJUSTE_STATUS_COR = '06-A';
@@ -781,6 +781,14 @@
       ));
       meetingColumns = meetingColumns.concat(meetingAppend.map(item => [item[0], item[1], item[2]]));
     }
+    if(sectionCode === '05-PA'){
+      const commentIndex = meetingColumns.findIndex(item => item[1] === 'comentarios_fl');
+      if(commentIndex >= 0){
+        const [comment] = meetingColumns.splice(commentIndex, 1);
+        const statusIndex = meetingColumns.findIndex(item => item[1] === 'estatus');
+        meetingColumns.splice(statusIndex + 1, 0, comment);
+      }
+    }
 
     const currentFields = new Set();
     meetingColumns.forEach(item => {
@@ -1103,8 +1111,13 @@
         openCellEditor_cor(cell);
       });
     });
-    root.querySelectorAll('[data-equipment-project][data-equipment-reference]').forEach(row => {
-      row.addEventListener('click', () => openEquipment_cor(row.dataset.equipmentProject, row.dataset.equipmentReference));
+    root.querySelectorAll('[data-equipment-project][data-equipment-reference]').forEach(cell => {
+      cell.onclick = () => openEquipment_cor(cell.dataset.equipmentProject, cell.dataset.equipmentReference);
+    });
+    root.querySelectorAll('[data-idb-cor-report-project]').forEach(cell => {
+      cell.onclick = () => {
+        if(hasPermission_cor('reporte_abrir_detalle')) openProject_cor(cell.dataset.idbCorReportProject);
+      };
     });
     root.querySelectorAll('[data-project]').forEach(row => {
       row.addEventListener('click', () => openProject_cor(row.dataset.project));
@@ -1299,7 +1312,11 @@
         '<span class="idb-cor-alert" role="img" aria-label="' + esc(alert.texto) +
         '" title="' + esc(alert.texto) + '">' + esc(alert.emoji) + '</span>').join('') + '</span>'
       : '';
-    return '<span class="idb-cor-project-with-alerts"><strong>' + esc(row.proyecto || '—') + '</strong>' + alerts + '</span>';
+    const project = esc(row.proyecto || '—');
+    const name = hasPermission_cor('reporte_abrir_detalle') && raw(row.proyecto)
+      ? '<button type="button" class="idb-cor-project-link">' + project + '</button>'
+      : '<strong>' + project + '</strong>';
+    return '<span class="idb-cor-project-with-alerts">' + name + alerts + '</span>';
   }
 
   function renderReportCell_cor(row, item, sectionCode){
@@ -1333,10 +1350,15 @@
     const canOpen = hasPermission_cor('reporte_abrir_detalle');
     const body = rows.length ? rows.map(row => {
       const dynamic = identity.concat(columns).map(item => renderReportCell_cor(row, item, sectionCode)).join('');
-      const attrs = canOpen && raw(row.proyecto) && raw(row.referencia_sitio)
-        ? ' class="idb-cor-clickable" data-equipment-project="' + esc(row.proyecto) + '" data-equipment-reference="' + esc(row.referencia_sitio) + '"'
+      const projectAttrs = canOpen && raw(row.proyecto)
+        ? ' data-idb-cor-report-project="' + esc(row.proyecto) + '"'
         : '';
-      return '<tr' + attrs + '><td data-idb-cor-project-alerts>' + projectCellContent_cor(row) + '</td><td>' + installationEquipmentAccent_cor(row.referencia_sitio,row.estatus||sectionCode) + '</td>' + dynamic + '</tr>';
+      const equipmentAttrs = canOpen && raw(row.proyecto) && raw(row.referencia_sitio)
+        ? ' data-equipment-project="' + esc(row.proyecto) + '" data-equipment-reference="' + esc(row.referencia_sitio) + '"'
+        : '';
+      const equipment = installationEquipmentAccent_cor(row.referencia_sitio,row.estatus||sectionCode);
+      return '<tr><td data-idb-cor-project-alerts' + projectAttrs + '>' + projectCellContent_cor(row) + '</td><td' + equipmentAttrs + '>' +
+        (equipmentAttrs ? '<button type="button" class="idb-cor-equipment-link">' + equipment + '</button>' : equipment) + '</td>' + dynamic + '</tr>';
     }).join('') : emptyRow_cor(header.length, 'Sin equipos para esta sección y universo seleccionado.');
     const editHint = quickEditVisible ? ' · <span class="idb-cor-edit-hint">Edición rápida activa</span>' : '';
     return '<div class="idb-cor-report-group" data-report-section="'+esc(sectionCode)+'">' +

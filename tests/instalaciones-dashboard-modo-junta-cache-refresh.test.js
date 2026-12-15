@@ -157,3 +157,93 @@ test('El service worker aplica network-first a cualquier JS y CSS lazy de module
     assert.deepEqual(operations, ['network-first','open','put']);
   }
 });
+
+function dashboardForMeetingTest(){
+  const calls = [];
+  const nodes = {};
+  const document = {
+    addEventListener(){},
+    getElementById(id){
+      return id === 'view-instalaciones-dashboard'
+        ? {querySelectorAll: selector => nodes[selector] || []} : null;
+    }
+  };
+  const window = {ManttoRouter:{open:(route,payload) => calls.push({route,...payload})}};
+  vm.runInNewContext(read('core/instalaciones-estatus-colores.js'), {window});
+  const sandbox = {window,document};
+  const source = frontend.replace('  window.ManttoInstalacionesDashboard_cor = {',
+    '  window.meetingTest = {state, reportColumns_cor, renderReportGroup_cor, bindResultRows_cor, projectCellContent_cor};\n  window.ManttoInstalacionesDashboard_cor = {');
+  vm.runInNewContext(source,sandbox);
+  return { ...window.meetingTest, calls, nodes, window };
+}
+
+const paSection = {codigo:'05-PA',nombre:'Proximos a Ajustar',columnas:[
+  ['REVISIÓN POR SUPERVISOR','fecha_revision_supervisor','fecha'],
+  ['REVISIÓN POR AJUSTE','fecha_minuta_revision_ajuste','fecha'],
+  ['¿LIBERADO?','fecha_liberacion_ajuste','texto'],
+  ['CTI','fecha_cti','fecha'],
+  ['ULTIMA VISITA','fecha_visita','fecha'],
+  ['COMENTARIO','comentarios_fl','comentario'],
+  ['POSIBLE INICIO DE AJUSTE','fecha_posible_inicio_ajuste','fecha']
+]};
+const restoreFields = columns => Array.from(columns, item=>item[1]);
+
+test('05-PA: Comentario sigue a Estatus solo en Modo Junta, sin duplicarse',()=>{
+  const {state,reportColumns_cor,renderReportGroup_cor} = dashboardForMeetingTest();
+  assert.deepEqual(restoreFields(reportColumns_cor(paSection)),restoreFields(paSection.columnas));
+  state.meetingMode = true;
+  state.permissions = {reporte_editar:true};
+  const fields = restoreFields(reportColumns_cor(paSection));
+  assert.deepEqual(fields,[
+    'estatus','comentarios_fl','numero_pisos','numero_desembarques','numero_puertas','capacidad_kg',
+    'fecha_revision_supervisor','fecha_minuta_revision_ajuste','fecha_liberacion_ajuste','fecha_cti',
+    'fecha_visita','fecha_posible_inicio_ajuste','ajustador'
+  ]);
+  state.report = {section:paSection};
+  const html = renderReportGroup_cor(paSection,[{id_ins_fl:42,estatus:'05-PA',comentarios_fl:'Prueba'}],{});
+  assert.match(html,/<th>Estatus<\/th><th>Comentario<\/th>/);
+  assert.match(html,/data-field="estatus"[^>]*>.*?<\/td><td[^>]*data-field="comentarios_fl"/);
+  assert.equal(restoreFields(paSection.columnas).filter(field=>field==='comentarios_fl').length,1);
+});
+
+test('DS: proyecto y equipo tienen destinos independientes y conservan permisos y alertas',()=>{
+  const {state,renderReportGroup_cor,bindResultRows_cor,projectCellContent_cor,calls,nodes,window} = dashboardForMeetingTest();
+  const project = 'Proyecto "A" & B', reference = 'EQ-42';
+  const row = {proyecto:project,referencia_sitio:reference,estatus:'05-PA',notificaciones:[{emoji:'👁️',texto:'Alerta'}]};
+  const projectCell = {dataset:{idbCorReportProject:project}};
+  const equipmentCell = {dataset:{equipmentProject:project,equipmentReference:reference}};
+  nodes['[data-idb-cor-report-project]'] = [projectCell];
+  nodes['[data-equipment-project][data-equipment-reference]'] = [equipmentCell];
+  state.permissions = {reporte_abrir_detalle:true};
+  for(const mode of [false,true]){
+    state.meetingMode=mode;
+    const html=renderReportGroup_cor(paSection,[row],{});
+    assert.match(html,/<td data-idb-cor-project-alerts data-idb-cor-report-project="Proyecto &quot;A&quot; &amp; B">/);
+    assert.match(html,/class="idb-cor-project-link"/);
+    assert.match(html,/<td data-equipment-project="Proyecto &quot;A&quot; &amp; B" data-equipment-reference="EQ-42">/);
+    assert.match(html,/class="idb-cor-equipment-link"/);
+    assert.doesNotMatch(html,/<tr[^>]*data-equipment-project/);
+    assert.match(html,/idb-cor-alert/);
+  }
+  bindResultRows_cor();
+  bindResultRows_cor();
+  projectCell.onclick();
+  assert.equal(calls.length,1);
+  assert.deepEqual(calls[0],{route:'detalle',type:'proyecto',id:project,template:'cliente-unificado',source:'instalaciones-dashboard',projectName:project});
+  equipmentCell.onclick();
+  assert.equal(calls.length,2);
+  assert.deepEqual(calls[1],{route:'detalle',type:'equipo',id:project+'|||'+reference,source:'instalaciones-dashboard',projectName:project,referencia_sitio:reference});
+  // La actualización de alertas en la celda no elimina el control de navegación.
+  assert.match(projectCellContent_cor(row),/class="idb-cor-project-link"/);
+  window.ManttoDetails = {openProyecto:(id,opts)=>calls.push({id,...opts})};
+  projectCell.onclick();
+  assert.equal(calls[2].id,project);
+  assert.equal(calls[2].template,'cliente-unificado');
+  state.permissions.reporte_abrir_detalle=false;
+  projectCell.onclick();
+  equipmentCell.onclick();
+  assert.equal(calls.length,3,'Permisos revocados bloquean los clics existentes');
+  const deniedHtml=renderReportGroup_cor(paSection,[row],{});
+  assert.doesNotMatch(deniedHtml,/data-idb-cor-report-project|data-equipment-reference|idb-cor-project-link|idb-cor-equipment-link/);
+  assert.match(deniedHtml,/idb-cor-alert/);
+});
