@@ -8,8 +8,9 @@
 const express = require('express');
 const { almacenNsAccessGuard } = require('./almacen.ns-access-guard');
 const ns = require('./almacen.ns-query-service');
-const { hasEffectivePermission } = require('../../services/permissions/effective-permission.service');
-const { createLoanService } = require('./almacen.prestamos-operation-service');
+const { hasEffectivePermission,listEffectivePermissions } = require('../../services/permissions/effective-permission.service');
+const { createLoanService,authorizedLoan,CREATE_PERMISSION,RETURN_PERMISSION,EDIT_PERMISSION,CANCEL_PERMISSION,OV_PERMISSION,RECONCILE_PERMISSION } = require('./almacen.prestamos-operation-service');
+const LOAN_ACTIONS=Object.freeze({crear:CREATE_PERMISSION,devolver:RETURN_PERMISSION,corregir:EDIT_PERMISSION,cancelar:CANCEL_PERMISSION,ov:OV_PERMISSION,conciliar:RECONCILE_PERMISSION,vales:'ALMACEN_PRESTAMOS_OPERACIONES_VALES.VER'});
 const loanOperations = createLoanService(require('../../config/db'), {
   activeSource:ns.activeSource, catalogLot:ns.catalogLot, hasPermission:hasEffectivePermission
 });
@@ -75,9 +76,27 @@ router.get('/inventario/top',...guard(PERMISSION.inventario),read((scope,q)=>ns.
 router.get('/stock',...guard(PERMISSION.stock),read((scope,q)=>ns.getStock(scope,q)));
 router.get('/stock/reabasto',...guard(PERMISSION.stock),read((scope,q)=>ns.getStockReabasto(scope,q)));
 
+router.get('/prestamos/contexto',...guard(PERMISSION.prestamos),auditRead(async(scope,req)=>{
+  const permissions=await listEffectivePermissions(req.informationAccess.effective_user_id,Object.values(LOAN_ACTIONS));
+  const actions=Object.fromEntries(Object.entries(LOAN_ACTIONS).map(([key,code])=>[key,permissions.get(code)===true&&(key==='vales'||!req.viewerContext?.active)]));
+  return {...await ns.getLoanUiContext(scope,{includeUsers:actions.crear||actions.corregir}),actions};
+}));
+router.get('/prestamos/inventario',...guard(PERMISSION.prestamos),read(async(scope,q,req)=>{
+  if(!await hasEffectivePermission(req.informationAccess.effective_user_id,CREATE_PERMISSION))
+    throw Object.assign(new Error('Permiso de registro de préstamos requerido.'),{status:403,code:'FUNCTIONAL_PERMISSION_DENIED'});
+  return ns.getLoanStockPage(scope,q);
+}));
+router.get('/prestamos/:id/historial',...guard(PERMISSION.prestamos),auditRead((scope,req)=>ns.getLoanHistory(scope,req.params.id)));
 router.get('/prestamos/catalogos',...guard(PERMISSION.prestamos),read(scope=>ns.getLoanCatalogs(scope)));
-router.get('/prestamos/pendientes-empresa',...guard(PERMISSION.prestamos),read(scope=>ns.getLoanPendingCompanies(scope)));
-router.patch('/prestamos/pendientes-empresa',...guard(PERMISSION.prestamos),write((scope,body)=>ns.assignLoanCompany(scope,body)));
+router.get('/prestamos/pendientes-empresa',...guard(PERMISSION.prestamos),read(async(scope,q,req)=>
+  !req.viewerContext?.active&&await hasEffectivePermission(req.informationAccess.effective_user_id,EDIT_PERMISSION)
+    ?ns.getLoanPendingCompanies(scope):{ok:true,available:false,rows:[]}));
+router.patch('/prestamos/pendientes-empresa',...guard(PERMISSION.prestamos),write(async(scope,body,req)=>{
+  if(!await hasEffectivePermission(req.informationAccess.effective_user_id,EDIT_PERMISSION))
+    throw Object.assign(new Error('Permiso de corrección requerido.'),{status:403,code:'FUNCTIONAL_PERMISSION_DENIED'});
+  authorizedLoan(scope,{empresa:body.empresa});
+  return ns.assignLoanCompany(scope,body);
+}));
 router.get('/prestamos/resumen',...guard(PERMISSION.prestamos),read((scope,q)=>ns.getLoanSummary(scope,q)));
 router.get('/prestamos',...guard(PERMISSION.prestamos),read((scope,q)=>ns.getLoans(scope,q)));
 router.post('/prestamos',...guard(PERMISSION.prestamos),write((scope,body,req)=>loanOperations.createLoan(scope,body,req)));

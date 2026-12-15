@@ -281,10 +281,10 @@ async function getLoans(scope, query = {}) {
   const page = Number.isInteger(pg) && pg >= 1 ? Math.min(pg, 1000000) : 1;
   const offset = (page - 1) * PAGE_SIZE;
   const [data, stats] = await Promise.all([
-    db.query('SELECT p.id_prestamo AS id, p.id_articulo_ns AS idArticuloNs, ' +
+    db.query('SELECT CAST(p.id_prestamo AS CHAR) AS id, CAST(p.id_articulo_ns AS CHAR) AS idArticuloNs, ' +
       'p.nombre_articulo AS articulo, p.codigo, p.ag, p.empresa, ' +
       "COALESCE(p.folio_prestamo,CONCAT('HIST-',p.id_prestamo)) AS folio,p.linea_folio AS linea, " +
-      'p.id_subsidiaria_ns AS idSubsidiariaNs,p.id_ubicacion_origen_ns AS idUbicacionNs,p.almacen_origen AS almacenOrigen,p.almacen_destino AS almacenDestino,p.id_usuario_responsable AS idUsuarioResponsable,p.ov_referencias_json AS referenciasOv,p.id_lote_inventario_conciliado AS loteConciliado, ' +
+      'p.id_subsidiaria_ns AS idSubsidiariaNs,p.id_ubicacion_origen_ns AS idUbicacionNs,p.almacen_origen AS almacenOrigen,p.almacen_destino AS almacenDestino,CAST(p.id_usuario_responsable AS CHAR) AS idUsuarioResponsable,p.ov_referencias_json AS referenciasOv,p.id_lote_inventario_conciliado AS loteConciliado, ' +
       'p.responsable, p.sitio, p.cantidad AS cantidadPrestada, ' +
       RETURN_QTY_SQL + ' AS cantidadDevuelta, ' + BALANCE_SQL + ' AS cantidad, ' +
       BALANCE_SQL + ' AS saldoPendiente, ' + RAW_BALANCE_SQL + ' AS saldoCalculado, ' +
@@ -366,12 +366,12 @@ async function getLoanReturns(scope, query = {}) {
   const offset = (page - 1) * PAGE_SIZE;
   const from = ' FROM almacen_ns_prestamos_devoluciones r INNER JOIN almacen_ns_prestamos p ON p.id_prestamo=r.id_prestamo WHERE ' + clauses.join(' AND ');
   const [data, count] = await Promise.all([
-    db.query('SELECT r.id_devolucion AS id, r.id_prestamo AS idPrestamo, r.folio_devolucion AS folio, ' +
+    db.query('SELECT CAST(r.id_devolucion AS CHAR) AS id, CAST(r.id_prestamo AS CHAR) AS idPrestamo, r.folio_devolucion AS folio, ' +
       'r.fecha_devolucion AS fecha, r.cantidad_devuelta AS cantidadDevuelta, r.personal_devuelve AS personalDevuelve, ' +
       'r.sitio_origen AS sitioOrigen, r.condicion_material AS condicion, r.observaciones, ' +
       'r.estatus_validacion AS estatus, r.fecha_resolucion AS fechaResolucion, r.observaciones_validacion AS observacionesValidacion, ' +
       'r.linea_folio AS linea,r.id_ubicacion_receptora_ns AS idUbicacionReceptoraNs,r.almacen_receptor AS almacenReceptor, ' +
-      'p.empresa, p.responsable, p.nombre_articulo AS articulo, p.id_articulo_ns AS idArticuloNs, p.ag' +
+      'p.empresa, p.responsable, p.nombre_articulo AS articulo, CAST(p.id_articulo_ns AS CHAR) AS idArticuloNs, p.ag,p.id_subsidiaria_ns AS idSubsidiariaNs' +
       from + ' ORDER BY r.fecha_devolucion DESC,r.id_devolucion DESC LIMIT ? OFFSET ?', [...args,PAGE_SIZE,offset]),
     db.query('SELECT COUNT(*) AS total' + from,args)
   ]);
@@ -381,6 +381,22 @@ async function getLoanReturns(scope, query = {}) {
     pagination:{page,pageSize:PAGE_SIZE,total,pages:Math.max(1,Math.ceil(total/PAGE_SIZE))}};
 }
 
+
+async function getLoanHistory(scope,idValue){
+  const id=String(idValue||'');
+  const f=loanWhere(scope,{status:'TODOS'});
+  if(!/^[1-9]\d{0,19}$/.test(id)||BigInt(id)>18446744073709551615n)
+    throw assignmentError('Préstamo inválido.',400,'ALMACEN_PRESTAMOS_ID_INVALID');
+  const [rows]=await db.query('SELECT CAST(p.id_prestamo AS CHAR) AS id,p.empresa,p.id_subsidiaria_ns AS idSubsidiariaNs,'+
+    "COALESCE(p.folio_prestamo,CONCAT('HIST-',p.id_prestamo)) AS folio,p.historial_operativo AS historial "+
+    'FROM almacen_ns_prestamos p '+f.where+' AND p.id_prestamo=CAST(? AS UNSIGNED)',[...f.args,id]);
+  if(rows.length!==1)throw assignmentError('Préstamo no disponible.',404,'ALMACEN_PRESTAMOS_NOT_FOUND');
+  const p=rows[0];authorizedLoan(scope,p);
+  const [returns]=await db.query('SELECT CAST(id_devolucion AS CHAR) AS id,folio_devolucion AS folio,historial_operativo AS historial '+
+    'FROM almacen_ns_prestamos_devoluciones WHERE id_prestamo=CAST(? AS UNSIGNED) ORDER BY id_devolucion DESC LIMIT 101',[id]);
+  return {ok:true,folio:p.folio,historial:parseOv(p.historial),devoluciones:returns.slice(0,100).map(row=>({...row,historial:parseOv(row.historial)})),
+    devolucionesTruncadas:returns.length>100};
+}
 
 async function getLoanMetrics(scope,query={}){
   const f=loanWhere(scope,{company:query.company,status:'TODOS'});
@@ -555,7 +571,7 @@ module.exports = {
   getLoanSummary,
   getLoans,
   getLoanReturns,
-  getLoanMetrics,getLoanReconciliation,getReconciliationMovements,getLoanVoucher,renderVoucherHtml,getLoanReminderCandidates,
+  getLoanMetrics,getLoanReconciliation,getReconciliationMovements,getLoanVoucher,renderVoucherHtml,getLoanReminderCandidates,getLoanHistory,
   getPendingCompanyAssignments,
   assignLoanCompany
 };
