@@ -32,6 +32,10 @@
     'operacion-portal-equipos-criticos':'Equipos críticos (Portal)',
     'operacion-portal-tickets-abiertos':'Tickets abiertos (Portal)',
     'operacion-portal-infografias':'Infografías (Portal)',
+    'operacion-portal-mantenimientos':'Mantenimientos (Portal)',
+    'portafolio-portal-movimientos-portafolio':'Movimientos portafolio (Portal)',
+    'portafolio-portal-portafolio-actual':'Portafolio actual (Portal)',
+    'portafolio-portal-buscador-global':'Buscador Global (Portal)',
     'portal-blt-jf-movimientos-portafolio':'Movimientos Portafolio (JF)',
     'portal-blt-jf-portafolio-total':'Portafolio Total (JF)',
     'portal-blt-jf-equipos-criticos':'Equipos Críticos (JF)',
@@ -76,6 +80,13 @@
     'operacion-portal-equipos-criticos',
     'operacion-portal-tickets-abiertos',
     'operacion-portal-infografias'
+  ]);
+  // Portal: solo contenedores registrados; sin iframe, pases ni consultas propias.
+  const PORTAL_PENDING_ROUTES = new Map([
+    ['operacion-portal-mantenimientos', 'Operación'],
+    ['portafolio-portal-movimientos-portafolio', 'Portafolio'],
+    ['portafolio-portal-portafolio-actual', 'Portafolio'],
+    ['portafolio-portal-buscador-global', 'Portafolio']
   ]);
   const COBRANZA_ROUTES_UNI = new Set([
     'cobranza-uni-dashboard',
@@ -1154,6 +1165,20 @@
       return;
     }
     if(route==='detalle' && showDetalle(payload)) return;
+    if(PORTAL_PENDING_ROUTES.has(route)){
+      if(window.ManttoPermissions?.canNavigate?.(route)!==true){
+        showStartupPermissions(route,'denied');
+        return;
+      }
+      const view=activateViewById('view-' + route);
+      if(!view)return;
+      view.innerHTML='<div class="placeholder"><div class="card placeholder-card construction-card">' +
+        '<div class="construction-icon">🚧</div><h1>' + safeText(label(route)) + '</h1>' +
+        '<p>Contenido pendiente de integrar.</p></div></div>';
+      setActiveSide(route);
+      updateContext(route, PORTAL_PENDING_ROUTES.get(route) + ' · Portal BLT');
+      return;
+    }
     // Esta fase registra únicamente contenedores; no solicita datos ni emite pases.
     if(OPERACION_PORTAL_ROUTES.has(route)){
       const authorized = window.ManttoPermissions?.canNavigate?.(route)===true;
