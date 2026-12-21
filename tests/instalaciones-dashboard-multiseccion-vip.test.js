@@ -43,7 +43,7 @@ const state={meetingMode:false,report:null,reportSections:['02-OC','06-A'],vipOn
 const host={innerHTML:''};
 const stages=[{codigo:'02-OC',nombre:'OC',columnas:[['COMENTARIO','comentarios_fl','comentario']]},{codigo:'06-A',nombre:'Ajuste',columnas:[['AJUSTADOR','ajustador','texto'],['COMENTARIO','comentarios_fl','comentario']]}];
 const renderSource=frag(front,'function installationStatusStyle_cor(','const DASHBOARD_CONFIG_KEY_PREFIX_COR')+frag(front,'const QUICK_EDIT_FIELDS_COR =','const PERMISSIONS_COR =')+frag(front,'function quickEditConfig_cor(','function dateInputValue_cor(')+frag(front,'function resolveColumnValue_cor(','  async function loadSummary_cor(')+frag(front,'function applyQuickEditResult_cor(','async function saveCellEditor_cor(');
-const render=new Function('window','state','raw','esc','closeCellEditor_cor','hasPermission_cor','formatDate_cor','formatPct_cor','formatInteger_cor','emptyRow_cor','bindResultRows_cor','$','effectiveReportSections_cor',renderSource+'\nreturn {renderReport_cor,assertReportContract_cor,quickEditConfig_cor,applyQuickEditResult_cor};')(win,state,raw,esc,()=>{},()=>true,String,String,String,(n,msg)=>'<tr><td colspan="'+n+'">'+msg+'</td></tr>',()=>{},id=>id==='idb-cor-report-result'?host:null,()=>state.reportSections);
+const render=new Function('window','state','raw','esc','closeCellEditor_cor','clearBulk_cor','hasPermission_cor','formatDate_cor','formatPct_cor','formatInteger_cor','emptyRow_cor','bindResultRows_cor','$','effectiveReportSections_cor',renderSource+'\nreturn {renderReport_cor,assertReportContract_cor,quickEditConfig_cor,applyQuickEditResult_cor};')(win,state,raw,esc,()=>{},()=>{},()=>true,String,String,String,(n,msg)=>'<tr><td colspan="'+n+'">'+msg+'</td></tr>',()=>{},id=>id==='idb-cor-report-result'?host:null,()=>state.reportSections);
 const data={ok:true,sections:stages,rows:sampleRows.map(row=>({...row,notificaciones:row.estatus==='06-A'?[{emoji:'👁️',texto:'Alerta'}]:[],numero_pisos:3,ajustador:'Ana'})),total:2,selected_supervisors:['AB'],current_year:2026};
 for(const mode of [false,true]){
   state.meetingMode=mode;render.renderReport_cor(render.assertReportContract_cor(data));
@@ -79,3 +79,4 @@ check(front.includes('state.reportRequest+=1;')&&front.includes('if(requestId !=
 check(html.includes('id="idb-cor-section-buttons"')&&!html.includes('idb-cor-section-select'),'HTML sin desplegable');
 
 });
+

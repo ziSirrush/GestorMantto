@@ -1,7 +1,7 @@
 (function(){
   'use strict';
 
-  const VERSION_COR = '20261215-dashboard-junta-scroll-v001';
+  const VERSION_COR = '20261215-dashboard-junta-scroll-v001-20261221-dashboard-edicion-masiva-v001';
   const API_BASE = (window.MANTTO_API_BASE || 'http://localhost:3001').replace(/\/$/, '');
   const AFL_CODE_COR = 'AFL';
   const AJUSTE_STATUS_COR = '06-A';
@@ -90,8 +90,8 @@
   const MEETING_APPEND_COLUMNS_COR = Object.freeze({
     '04-M': Object.freeze([
       ['Minuta Revisión de Ajuste','fecha_minuta_revision_ajuste','fecha'],
-      ['Liberado por Ajuste','fecha_liberacion_ajuste','texto']
-      ['Evaluación Subcontrato','evaluacion_subcontrato','texto']
+      ['Liberado por Ajuste','fecha_liberacion_ajuste','texto'],
+      ['Evaluación Subcontrato','evaluacion_subcontrato','comentario']
     ]),
     '05-PA': Object.freeze([
       ['No. Pisos','numero_pisos','texto'],
@@ -148,6 +148,8 @@
     reportRequest:0,
     pendingOpenReset:false,
     editor:null,
+    bulk:null,
+    bulkPending:false,
     personalCatalog:null,
     personalCatalogPromise:null,
     calendarMountRequest:0,
@@ -520,6 +522,7 @@
   }
 
   function clearReport_cor(){
+    clearBulk_cor();
     state.reportRequest+=1;
     state.report=null;
     closeCellEditor_cor();
@@ -940,6 +943,7 @@
   }
 
   function openCellEditor_cor(cell){
+    if(state.bulk || state.bulkPending) return;
     if(!state.meetingMode || !hasPermission_cor('reporte_editar')) return;
     const sectionCode = raw(cell.dataset.section);
     const field = raw(cell.dataset.field);
@@ -1097,7 +1101,10 @@
   }
 
   function bindResultRows_cor(){
-    const root = getView_cor();
+    bindResultRowsInScope_cor(getView_cor());
+  }
+
+  function bindResultRowsInScope_cor(root){
     if(!root) return;
     root.querySelectorAll('[data-idb-cor-cell-edit]').forEach(cell => {
       cell.addEventListener('click', event => {
@@ -1123,6 +1130,212 @@
     root.querySelectorAll('[data-project]').forEach(row => {
       row.addEventListener('click', () => openProject_cor(row.dataset.project));
     });
+  }
+
+  function bulkAllowed_cor(){
+    return state.meetingMode && !state.loading && !window.ManttoAuth?.isViewingAs?.() &&
+      hasPermission_cor('reporte_listado_ver') && hasPermission_cor('reporte_editar') &&
+      (!window.ManttoRouter?.getCurrent?.()?.route || window.ManttoRouter.getCurrent().route==='instalaciones-dashboard');
+  }
+
+  function bulkMessage_cor(message){
+    const el=$('idb-cor-bulk-message'); if(el)el.textContent=message||'';
+  }
+
+  function clearBulk_cor(){
+    state.bulk=null;
+    const host=$('idb-cor-report-result');
+    host?.querySelectorAll('[data-idb-bulk-column],[data-idb-bulk-row]').forEach(el=>{el.checked=false;el.disabled=state.bulkPending;});
+    host?.querySelectorAll('.idb-cor-bulk-active,.idb-cor-bulk-selected').forEach(el=>el.classList.remove('idb-cor-bulk-active','idb-cor-bulk-selected'));
+    const bar=$('idb-cor-bulk-bar'); if(bar)bar.hidden=true;
+    const value=$('idb-cor-bulk-value'); if(value)value.innerHTML='';
+    bulkMessage_cor('');
+  }
+
+  function updateBulkSelection_cor(){
+    const ctx=state.bulk;
+    if(!ctx)return;
+    const host=$('idb-cor-report-result');
+    host?.querySelectorAll('[data-idb-bulk-column]').forEach(el=>{
+      el.checked=el===ctx.header;
+      el.disabled=state.bulkPending;
+    });
+    host?.querySelectorAll('[data-report-section]').forEach(group=>{
+      const active=group.dataset.reportSection===ctx.section;
+      group.classList.toggle('idb-cor-bulk-active',active);
+      group.querySelectorAll('[data-idb-row-id]').forEach(tr=>{
+        const checkbox=tr.querySelector('[data-idb-bulk-row]');
+        const cell=Array.from(tr.querySelectorAll('[data-idb-cor-cell-edit]')).find(el=>el.dataset.field===ctx.field);
+        const selected=active&&ctx.selected.has(raw(tr.dataset.idbRowId));
+        if(checkbox){checkbox.checked=selected;checkbox.disabled=state.bulkPending||!active||!cell;}
+        tr.querySelectorAll('.idb-cor-bulk-selected').forEach(el=>el.classList.remove('idb-cor-bulk-selected'));
+        if(selected&&cell)cell.classList.add('idb-cor-bulk-selected');
+      });
+    });
+    const count=$('idb-cor-bulk-count'), save=$('idb-cor-bulk-save'), cancel=$('idb-cor-bulk-cancel');
+    const value=$('idb-cor-bulk-value-control'), field=$('idb-cor-bulk-field');
+    if(count)count.textContent=ctx.selected.size+' equipos seleccionados';
+    if(save){save.textContent='Aplicar a '+ctx.selected.size+' equipos';save.disabled=state.bulkPending||!ctx.selected.size||!value||value.disabled;}
+    if(cancel)cancel.disabled=state.bulkPending;
+    if(field)field.disabled=state.bulkPending;
+  }
+
+  async function prepareBulkValue_cor(ctx){
+    const host=$('idb-cor-bulk-value'); if(!host)return;
+    host.innerHTML='';
+    const config=ctx.field&&quickEditConfig_cor(ctx.section,ctx.field);
+    if(!config){updateBulkSelection_cor();return;}
+    host.innerHTML=editorControl_cor(config,'').replace('id="idb-cor-cell-editor-control"','id="idb-cor-bulk-value-control"');
+    const control=$('idb-cor-bulk-value-control');
+    if(config.type==='select'&&control) {
+      const option=document.createElement('option');option.value='';option.textContent='Selecciona un estatus';option.disabled=true;option.selected=true;control.prepend(option);
+    }
+    if(config.type==='personal'){
+      try{
+        const catalog=await loadPersonalCatalog_cor();
+        if(state.bulk!==ctx || !control?.isConnected)return;
+        const shared=window.ManttoInstalacionesPersonalSelectores_cor;
+        if(!shared?.personalValues_cor(ctx.field,catalog))throw new Error('Catálogo no disponible.');
+        control.innerHTML=shared.personalOptions_cor(ctx.field,catalog,'',esc);
+        control.disabled=false;
+        control.removeAttribute('aria-busy');
+      }catch(error){if(state.bulk===ctx&&control?.isConnected)bulkMessage_cor(error.message);}
+    }
+    updateBulkSelection_cor();
+  }
+
+  function startBulk_cor(header){
+    if(!bulkAllowed_cor()||state.bulkPending||!state.report){header.checked=false;return;}
+    const section=header.dataset.section, fields=header.dataset.fields.split(',').filter(field=>quickEditConfig_cor(section,field));
+    if(!fields.length){header.checked=false;return;}
+    clearBulk_cor();closeCellEditor_cor();
+    const ctx={header,section,fields,field:fields.length===1?fields[0]:'',selected:new Map(),reportRef:state.report};
+    state.bulk=ctx;
+    $('idb-cor-bulk-bar').hidden=false;
+    $('idb-cor-bulk-title').textContent='Edición masiva · '+section+' · '+header.dataset.label;
+    const chooser=$('idb-cor-bulk-field');
+    $('idb-cor-bulk-field-label').hidden=fields.length===1;
+    chooser.innerHTML='<option value="" disabled selected>Selecciona el campo</option>'+fields.map(field=>'<option value="'+esc(field)+'">'+esc(field.replaceAll('_',' '))+'</option>').join('');
+    if(ctx.field)chooser.value=ctx.field;
+    bulkMessage_cor(fields.length>1?'Esta columna combina campos. Elige el campo antes de seleccionar las filas.':'Selecciona los equipos que deseas actualizar.');
+    updateBulkSelection_cor();
+    void prepareBulkValue_cor(ctx);
+  }
+
+  function bulkRowInReport_cor(report,row){
+    const sections=reportSectionsFromResponse_cor(report);
+    const supervisors=Array.isArray(report.selected_supervisors)?report.selected_supervisors:[];
+    return Number(row.activo)!==0 && sections.some(s=>raw(s.codigo)===raw(row.estatus)) &&
+      (!supervisors.length||supervisors.some(code=>raw(code).toUpperCase()===raw(row.supervisor_fl).toUpperCase())) &&
+      !(raw(row.estatus)==='08-T'&&report.current_year!=null&&Number.parseInt(raw(row.anio_termino),10)!==Number(report.current_year));
+  }
+
+  // El resultado sólo contiene filas seleccionadas; el resto del reporte permanece intacto.
+  function applyBulkResult_cor(ctx,response){
+    if(!response||response.ok!==true||state.report!==ctx.reportRef||!bulkAllowed_cor())return false;
+    const report=state.report, returned=new Map((response.rows||[]).map(row=>[raw(row.id_ins_fl),row]));
+    const removed=new Set((response.removed_ids||[]).map(raw));
+    if([...ctx.selected.keys()].some(id=>!returned.has(id)&&!removed.has(id)))return false;
+    const host=$('idb-cor-report-result'); if(!host)return false;
+    const scrolls=Array.from(host.querySelectorAll('[data-report-section]')).map(group=>({section:group.dataset.reportSection,top:group.querySelector('.idb-cor-table-wrap')?.scrollTop||0,left:group.querySelector('.idb-cor-table-wrap')?.scrollLeft||0}));
+    let regroup=false;
+    const previous=report.rows;
+    report.rows=previous.flatMap(old=>{
+      const id=raw(old.id_ins_fl); if(!ctx.selected.has(id))return [old];
+      if(removed.has(id)){regroup=true;return [];}
+      const row={...old,...returned.get(id)};
+      if(!bulkRowInReport_cor(report,row)){regroup=true;return [];}
+      if(raw(row.estatus)!==raw(old.estatus))regroup=true;
+      return [row];
+    });
+    report.total=report.rows.length;
+    clearBulk_cor();
+    if(regroup){
+      renderReport_cor(report);
+    }else{
+      const section=reportSectionsFromResponse_cor(report).find(s=>raw(s.codigo)===ctx.section);
+      const columns=reportColumns_cor(section);
+      const rowsById=new Map(report.rows.map(row=>[raw(row.id_ins_fl),row]));
+      for(const tr of host.querySelectorAll('[data-idb-row-id]')){
+        const id=raw(tr.dataset.idbRowId); if(!ctx.selected.has(id))continue;
+        const row=rowsById.get(id);if(!row)continue;
+        // Regenerar sólo la fila afectada (incluye alertas y campos compuestos).
+        const temp=document.createElement('tbody');
+        temp.innerHTML=renderReportRow_cor(row,ctx.section,columns,true);
+        const replacement=temp.firstElementChild;
+        tr.replaceWith(replacement);bindResultRowsInScope_cor(replacement);
+      }
+    }
+    for(const entry of scrolls){
+        const group=Array.from(host.querySelectorAll('[data-report-section]')).find(el=>el.dataset.reportSection===entry.section);
+        const wrap=group?.querySelector('.idb-cor-table-wrap');
+        if(wrap){wrap.scrollTop=entry.top;wrap.scrollLeft=entry.left;}
+      }
+    return true;
+  }
+
+  async function saveBulk_cor(){
+    const ctx=state.bulk, control=$('idb-cor-bulk-value-control');
+    if(!ctx||!bulkAllowed_cor()||state.bulkPending||!ctx.field||!ctx.selected.size||ctx.reportRef!==state.report||!control||control.disabled)return;
+    const config=quickEditConfig_cor(ctx.section,ctx.field);
+    if(!config)return;
+    let value=control.value;
+    if(config.type==='select'&&!value){bulkMessage_cor('Selecciona un estatus.');return;}
+    if(config.type==='personal'){
+      const parsed=window.ManttoInstalacionesPersonalSelectores_cor?.validatePersonalValue_cor(ctx.field,value,{max_length:255},state.personalCatalog);
+      if(!parsed?.ok){bulkMessage_cor(parsed?.error||'Catálogo no disponible.');return;}
+      value=parsed.value??'';
+    }
+    if(value===''&&!window.confirm('¿Vaciar este campo en '+ctx.selected.size+' equipos?'))return;
+    state.bulkPending=true;control.disabled=true;updateBulkSelection_cor();
+    bulkMessage_cor('Guardando cambios...');
+    try{
+      const result=await mutateJson_cor('/api/instalaciones/dashboard/reporte/edicion-masiva','PATCH',{
+        modo_junta:true,seccion:ctx.section,campo:ctx.field,valor:value,
+        equipos:Array.from(ctx.selected,([id,old])=>({id_ins_fl:Number(id),valor_anterior:String(old??'')}))
+      });
+      if(result?.ok!==true)throw new Error(result?.message||'Respuesta de guardado inválida.');
+      const confirmed=state.bulk===ctx&&applyBulkResult_cor(ctx,result);
+      if(state.bulk===ctx)clearBulk_cor();
+      setStatus_cor(confirmed
+        ? result.changed+' equipos actualizados · '+result.unchanged+' sin cambios'+(result.reconciliation_warnings?.length?' · conciliación pendiente en '+result.reconciliation_warnings.length+' equipos.':'.')
+        : 'Guardado confirmado. La vista cambió; verifica los datos antes de repetir.');
+    }catch(error){
+      if(state.bulk===ctx){bulkMessage_cor(error.message||'No se pudo guardar.');control.disabled=false;}
+      setStatus_cor('No se pudo confirmar la edición masiva: '+error.message);
+    }finally{
+      state.bulkPending=false;
+      $('idb-cor-report-result')?.querySelectorAll('[data-idb-bulk-column]').forEach(el=>{el.disabled=false;});
+      if(state.bulk===ctx){control.disabled=false;updateBulkSelection_cor();}
+    }
+  }
+
+  function bindBulk_cor(){
+    $('idb-cor-report-result')?.addEventListener('change',event=>{
+      const el=event.target;
+      if(el.matches('[data-idb-bulk-column]')){
+        if(el.checked)startBulk_cor(el);else if(state.bulk?.header===el&&!state.bulkPending)clearBulk_cor();
+        return;
+      }
+      if(!el.matches('[data-idb-bulk-row]'))return;
+      const ctx=state.bulk, tr=el.closest('[data-idb-row-id]');
+      if(!ctx||state.bulkPending||!bulkAllowed_cor()||tr?.closest('[data-report-section]')?.dataset.reportSection!==ctx.section){el.checked=false;return;}
+      const id=raw(tr.dataset.idbRowId), row=ctx.reportRef.rows.find(item=>raw(item.id_ins_fl)===id);
+      const eligible=Array.from(tr.querySelectorAll('[data-idb-cor-cell-edit]')).some(cell=>cell.dataset.field===ctx.field);
+      if(el.checked&&row&&eligible){
+        if(ctx.selected.size>=100){el.checked=false;bulkMessage_cor('Máximo 100 equipos por operación.');return;}
+        ctx.selected.set(id,row[ctx.field]);
+      }else ctx.selected.delete(id);
+      updateBulkSelection_cor();
+    });
+    $('idb-cor-bulk-field')?.addEventListener('change',event=>{
+      const ctx=state.bulk;
+      if(!ctx||state.bulkPending||!ctx.fields.includes(event.target.value))return;
+      ctx.field=event.target.value;ctx.selected.clear();
+      updateBulkSelection_cor();void prepareBulkValue_cor(ctx);
+    });
+    $('idb-cor-bulk-save')?.addEventListener('click',()=>void saveBulk_cor());
+    $('idb-cor-bulk-cancel')?.addEventListener('click',()=>{if(!state.bulkPending)clearBulk_cor();});
   }
 
   function documentationPctClass_cor(value){
@@ -1342,36 +1555,47 @@
     return response?.section?[response.section]:[];
   }
 
+  function renderReportRow_cor(row, sectionCode, columns, quickEditVisible){
+    const identity = [['Ciudad','ciudad','texto'],['Supervisor','supervisor_fl','texto'],['Asesor','vendedor','texto']];
+    const dynamic = identity.concat(columns).map(item => renderReportCell_cor(row, item, sectionCode)).join('');
+    const canOpen = hasPermission_cor('reporte_abrir_detalle');
+    const projectAttrs = canOpen && raw(row.proyecto)
+      ? ' data-idb-cor-report-project="' + esc(row.proyecto) + '"' : '';
+    const equipmentAttrs = canOpen && raw(row.proyecto) && raw(row.referencia_sitio)
+      ? ' data-equipment-project="' + esc(row.proyecto) + '" data-equipment-reference="' + esc(row.referencia_sitio) + '"' : '';
+    const equipment = installationEquipmentAccent_cor(row.referencia_sitio,row.estatus||sectionCode);
+    const picker = quickEditVisible ? '<td class="idb-cor-bulk-picker"><input class="idb-cor-bulk-row" type="checkbox" data-idb-bulk-row aria-label="'+esc('Seleccionar '+raw(row.proyecto)+' · '+raw(row.referencia_sitio))+'"></td>' : '';
+    return '<tr data-idb-row-id="'+esc(row.id_ins_fl)+'">' + picker +
+      '<td data-idb-cor-project-alerts' + projectAttrs + '>' + projectCellContent_cor(row) + '</td><td' + equipmentAttrs + '>' +
+      (equipmentAttrs ? '<button type="button" class="idb-cor-equipment-link">' + equipment + '</button>' : equipment) + '</td>' + dynamic + '</tr>';
+  }
+
   function renderReportGroup_cor(section,rows,response){
     const sectionCode = raw(section.codigo);
     const columns = reportColumns_cor(section);
-    const quickEditVisible = state.meetingMode && hasPermission_cor('reporte_editar') && Boolean(QUICK_EDIT_FIELDS_COR[sectionCode]);
+    const quickEditVisible = state.meetingMode && hasPermission_cor('reporte_editar') && hasPermission_cor('reporte_listado_ver') && !window.ManttoAuth?.isViewingAs?.() && Boolean(QUICK_EDIT_FIELDS_COR[sectionCode]);
     const identity = [['Ciudad','ciudad','texto'],['Supervisor','supervisor_fl','texto'],['Asesor','vendedor','texto']];
-    const header = ['Proyecto','Equipo','Ciudad','Supervisor','Asesor'].concat(columns.map(item => item[0]));
-    const canOpen = hasPermission_cor('reporte_abrir_detalle');
-    const body = rows.length ? rows.map(row => {
-      const dynamic = identity.concat(columns).map(item => renderReportCell_cor(row, item, sectionCode)).join('');
-      const projectAttrs = canOpen && raw(row.proyecto)
-        ? ' data-idb-cor-report-project="' + esc(row.proyecto) + '"'
-        : '';
-      const equipmentAttrs = canOpen && raw(row.proyecto) && raw(row.referencia_sitio)
-        ? ' data-equipment-project="' + esc(row.proyecto) + '" data-equipment-reference="' + esc(row.referencia_sitio) + '"'
-        : '';
-      const equipment = installationEquipmentAccent_cor(row.referencia_sitio,row.estatus||sectionCode);
-      return '<tr><td data-idb-cor-project-alerts' + projectAttrs + '>' + projectCellContent_cor(row) + '</td><td' + equipmentAttrs + '>' +
-        (equipmentAttrs ? '<button type="button" class="idb-cor-equipment-link">' + equipment + '</button>' : equipment) + '</td>' + dynamic + '</tr>';
-    }).join('') : emptyRow_cor(header.length, 'Sin equipos para esta sección y universo seleccionado.');
-    const editHint = quickEditVisible ? ' · <span class="idb-cor-edit-hint">Edición rápida activa</span>' : '';
+    const headers = [['Proyecto',null],['Equipo',null]].concat(identity,columns);
+    const header = (quickEditVisible ? '<th class="idb-cor-bulk-picker" scope="col" aria-label="Selección"></th>' : '') + headers.map(item => {
+      const fields = (Array.isArray(item[1]) ? item[1] : [item[1]]).filter(field=>quickEditVisible && rows.length && quickEditConfig_cor(sectionCode,field));
+      return '<th scope="col">'+(fields.length ?
+        '<label class="idb-cor-bulk-header"><input type="checkbox" class="idb-cor-bulk-column" data-idb-bulk-column data-section="'+esc(sectionCode)+'" data-fields="'+esc(fields.join(','))+'" data-label="'+esc(item[0])+'" aria-label="'+esc('Editar masivamente '+item[0])+'">'+esc(item[0])+'</label>'
+        : esc(item[0]))+'</th>';
+    }).join('');
+    const body = rows.length ? rows.map(row => renderReportRow_cor(row,sectionCode,columns,quickEditVisible)).join('')
+      : emptyRow_cor(headers.length, 'Sin equipos para esta sección y universo seleccionado.');
+    const editHint = quickEditVisible ? ' · <span class="idb-cor-edit-hint">Edición rápida activa · selecciona una columna para edición masiva</span>' : '';
     const tableWrap = state.meetingMode
       ? 'class="idb-cor-table-wrap idb-cor-meeting-table-wrap" tabindex="0" role="region" aria-label="' + esc('Tabla de ' + sectionCode + ' · ' + section.nombre) + '"'
       : 'class="idb-cor-table-wrap"';
     return '<div class="idb-cor-report-group" data-report-section="'+esc(sectionCode)+'">' +
       '<div class="idb-cor-note idb-cor-note-neutral">' + installationStatusBadge_cor(sectionCode) + ' · <strong>' + esc(section.nombre) + '</strong> · <span data-report-count>'+esc(formatInteger_cor(rows.length))+'</span> equipos' +
       (response.section_forced ? ' · Sección forzada por AFL' : '') + (response.vip_only?' · VIP':'') + editHint + '</div>' +
-      '<div ' + tableWrap + '><table class="idb-cor-table"><thead><tr>' + header.map(label => '<th>' + esc(label) + '</th>').join('') + '</tr></thead><tbody>' + body + '</tbody></table></div></div>';
+      '<div ' + tableWrap + '><table class="idb-cor-table"><thead><tr>' + header + '</tr></thead><tbody>' + body + '</tbody></table></div></div>';
   }
 
   function renderReport_cor(response){
+    clearBulk_cor();
     closeCellEditor_cor();
     state.report=response;
     const host=$('idb-cor-report-result');
@@ -1426,6 +1650,7 @@
   }
 
   async function loadReport_cor(){
+    clearBulk_cor();
     if(!validUniverse_cor() || !hasReportSelection_cor() ||
        !hasPermission_cor('reporte_listado_ver') || !hasPermission_cor('reporte_selector_filtrar') ||
        !hasPermission_cor('reporte_selector_ver')){clearReport_cor();return false;}
@@ -1449,6 +1674,7 @@
   }
 
   async function reloadUniverse_cor(){
+    clearBulk_cor();
     clearPersonalCatalog_cor();
     updateSelectionUi_cor();
     renderSectionButtons_cor();
@@ -1511,6 +1737,7 @@
   function bind_cor(){
     if(state.bound) return;
     state.bound = true;
+    bindBulk_cor();
 
     document.addEventListener('pointerdown', event => {
       const editor = $('idb-cor-cell-editor');
@@ -1520,7 +1747,7 @@
       closeCellEditor_cor();
     });
     document.addEventListener('keydown', event => {
-      if(event.key === 'Escape') closeCellEditor_cor();
+      if(event.key === 'Escape'){ closeCellEditor_cor(); if(!state.bulkPending)clearBulk_cor(); }
     });
     window.addEventListener('resize', positionCellEditor_cor);
     document.addEventListener('scroll', positionCellEditor_cor, true);
@@ -1529,6 +1756,7 @@
     $('idb-cor-mode-normal')?.addEventListener('click', () => {
       if(!state.meetingMode) return;
       closeCellEditor_cor();
+      clearBulk_cor();
       state.meetingMode = false;
       state.documentationPage = 1;
       persistDashboardConfig_cor();
@@ -1609,6 +1837,7 @@
   }
 
   function resetOpenState_cor(){
+    clearBulk_cor();
     clearPersonalCatalog_cor();
     closeCellEditor_cor();
     restoreDashboardConfig_cor();
@@ -1639,7 +1868,7 @@
   document.addEventListener('mantto:navigation', event => {
     const detail = event && event.detail ? event.detail : {};
     if(detail.route !== 'instalaciones-dashboard'){
-      clearPersonalCatalog_cor();disposeAdjustersCalendar_cor();return;
+      clearBulk_cor();clearPersonalCatalog_cor();disposeAdjustersCalendar_cor();return;
     }
     if(detail.type !== 'open'){void syncAdjustersCalendar_cor();return;}
     if(!state.ready && !state.loaded) return;
@@ -1649,6 +1878,7 @@
   });
 
   document.addEventListener('mantto:permissions-updated', () => {
+    clearBulk_cor();
     clearPersonalCatalog_cor();
     disposeAdjustersCalendar_cor(true);
     const current = window.ManttoRouter && window.ManttoRouter.getCurrent ? window.ManttoRouter.getCurrent() : null;
@@ -1660,6 +1890,7 @@
 
   for(const event of ['mantto:auth-ready','mantto:view-user-changed','mantto:session-expired','mantto:logout']){
     document.addEventListener(event,()=>{
+      clearBulk_cor();
       clearPersonalCatalog_cor();
       disposeAdjustersCalendar_cor(true);
     });
@@ -1670,3 +1901,4 @@
     refresh:refresh_cor
   };
 })();
+

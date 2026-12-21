@@ -114,3 +114,22 @@
 /* Calendario INT9 en ambos modos. */
 .idb-cor-adjusters-card[hidden]{display:none!important}
 .idb-cor-adjusters-card{min-width:0}
+
+
+/* Edición masiva: no altera las columnas en modo normal. */
+.idb-cor-bulk-bar[hidden],.idb-cor-bulk-bar [hidden]{display:none!important}
+.idb-cor-bulk-bar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px;margin-bottom:12px;border:1px solid #b8caec;border-radius:12px;background:#edf4ff;color:#24324b}
+.idb-cor-bulk-bar>div:first-child{display:flex;flex-direction:column;gap:4px}
+.idb-cor-bulk-bar label{display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:800}
+.idb-cor-bulk-value-label{flex:1;min-width:150px}
+.idb-cor-bulk-actions{display:flex;gap:6px;align-items:center}
+#idb-cor-bulk-message{margin:0;flex-basis:100%;font-size:11px;color:#475467}
+.idb-cor-bulk-header{display:inline-flex;gap:5px;align-items:center}
+.idb-cor-bulk-column{opacity:0;cursor:pointer;margin:0;accent-color:var(--idb-blue)}
+.idb-cor-table th:hover .idb-cor-bulk-column,.idb-cor-bulk-column:focus-visible,.idb-cor-bulk-column:checked{opacity:1}
+.idb-cor-table .idb-cor-bulk-picker{display:none;width:28px;min-width:28px;text-align:center;padding:8px 4px}
+.idb-cor-bulk-active .idb-cor-table .idb-cor-bulk-picker{display:table-cell}
+.idb-cor-bulk-row{accent-color:var(--idb-blue);width:16px;height:16px;cursor:pointer}
+.idb-cor-table .idb-cor-bulk-selected{background:#dceaff!important;box-shadow:inset 0 0 0 1px #93b5f8}
+.idb-cor-bulk-active .idb-cor-cell-editable{cursor:default}
+@media(hover:none),(pointer:coarse){.idb-cor-bulk-column{opacity:1;min-width:16px;min-height:16px}}

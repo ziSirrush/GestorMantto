@@ -127,4 +127,18 @@ router.patch(
   controller.updateCell_cor
 );
 
+router.patch(
+  '/dashboard/reporte/edicion-masiva',
+  requireAuth,
+  requireAccess_cor,
+  requireSupervisorView_cor,
+  requireSupervisorFilter_cor,
+  requireReportSelectorView_cor,
+  requireReportSelector_cor,
+  requireReportList_cor,
+  requireReportEdit_cor,
+  controller.updateBulk_cor
+);
+
 module.exports = router;
+

@@ -440,6 +440,7 @@ async function getReportRowsByIds_cor(idsInsFl, executor = db, forUpdate = false
        f.fecha_revision_supervisor,
        f.fecha_minuta_revision_ajuste,
        f.fecha_liberacion_ajuste,
+       f.evaluacion_subcontrato,
        f.fecha_cti,
        f.fecha_posible_inicio_ajuste,
        f.ajustador,
@@ -538,4 +539,5 @@ module.exports = {
   updateReportField_cor,
   updateReportFieldsBulk_cor
 };
+
 

@@ -250,11 +250,33 @@ async function updateCell_cor(req, res, next) {
   }
 }
 
+async function updateBulk_cor(req, res, next) {
+  try {
+    if (req.viewerContext?.active)
+      throw scopeError_cor('El Visor de usuarios es de solo lectura.', 'VIEWER_READ_ONLY');
+    const identity = await scopeIdentity_cor(req);
+    // El endpoint nuevo falla cerrado si no se pudo resolver el alcance.
+    if (identity.scope.legacy)
+      throw scopeError_cor('Alcance de información no disponible.');
+    const canAccessRow = row => {
+      if (identity.all) return true;
+      const id = Number(row.id_sup);
+      const initials = String(row.supervisor_fl || '').trim().toUpperCase();
+      return (Number.isInteger(id) && identity.ids.has(id)) ||
+        (initials !== '' && identity.initials.has(initials));
+    };
+    const result = await service.updateBulkEdit_cor(req, effectiveUserId_cor(req), req.body || {}, canAccessRow);
+    return res.json({ok:true,source:'aiven',...result});
+  } catch(error) { return sendKnownError_cor(error,res,next); }
+}
+
 module.exports = {
   initial_cor,
   bootstrap_cor,
   summary_cor,
   report_cor,
   personalCatalog_cor,
-  updateCell_cor
+  updateCell_cor,
+  updateBulk_cor
 };
+

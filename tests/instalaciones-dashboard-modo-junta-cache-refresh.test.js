@@ -49,6 +49,7 @@ test('Modo Junta renderiza Asesor, Ciudad, Supervisor y CPVP como celdas editabl
     raw: value => String(value == null ? '' : value).trim(),
     esc: value => String(value == null ? '' : value),
     closeCellEditor_cor: () => {},
+    clearBulk_cor: () => {},
     hasPermission_cor: () => true,
     formatDate_cor: value => String(value),
     formatPct_cor: value => String(value),
@@ -201,7 +202,7 @@ test('05-PA: Comentario sigue a Estatus solo en Modo Junta, sin duplicarse',()=>
   ]);
   state.report = {section:paSection};
   const html = renderReportGroup_cor(paSection,[{id_ins_fl:42,estatus:'05-PA',comentarios_fl:'Prueba'}],{});
-  assert.match(html,/<th>Estatus<\/th><th>Comentario<\/th>/);
+  assert.match(html,/<th(?: scope="col")?>Estatus<\/th><th(?: scope="col")?>Comentario<\/th>/);
   assert.match(html,/data-field="estatus"[^>]*>.*?<\/td><td[^>]*data-field="comentarios_fl"/);
   assert.equal(restoreFields(paSection.columnas).filter(field=>field==='comentarios_fl').length,1);
 });
@@ -259,7 +260,7 @@ test('Modo Junta: las etapas tienen scroll vertical independiente con encabezado
       state.permissions={reporte_abrir_detalle:true,reporte_editar:true};
       state.report={section,rows:[row]};
       const html=renderReportGroup_cor(section,[row],{});
-      assert.match(html,/<thead><tr><th>Proyecto<\/th><th>Equipo<\/th>/);
+      assert.match(html,/<thead><tr><th(?: scope="col")?>Proyecto<\/th><th(?: scope="col")?>Equipo<\/th>/);
       assert.match(html,/class="idb-cor-project-link"/);
       assert.match(html,/class="idb-cor-equipment-link"/);
       if(mode){
@@ -274,3 +275,4 @@ test('Modo Junta: las etapas tienen scroll vertical independiente con encabezado
   assert.match(css,/\.idb-cor-report-group>\.idb-cor-meeting-table-wrap\{[^}]*max-height:min\(60vh,540px\)[^}]*overflow:auto/);
   assert.match(css,/\.idb-cor-table th\{[^}]*position:sticky;top:0;z-index:1/);
 });
+

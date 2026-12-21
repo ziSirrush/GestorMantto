@@ -110,7 +110,7 @@ const REPORT_SECTIONS_COR = Object.freeze([
 const QUICK_EDIT_BASE_FIELDS_COR = ['ciudad', 'supervisor_fl', 'vendedor'];
 const QUICK_EDIT_EXTRA_FIELDS_COR = Object.freeze({
   '02-OC': ['fecha_posible_recepcion_cubo'],
-  '04-M': ['fecha_minuta_revision_ajuste', 'fecha_liberacion_ajuste','evaluacion_subcontrato'],
+  '04-M': ['fecha_minuta_revision_ajuste', 'fecha_liberacion_ajuste', 'evaluacion_subcontrato'],
   '05-PA': ['ajustador', 'numero_pisos', 'numero_desembarques', 'numero_puertas', 'capacidad_kg'],
   '06-A': ['numero_pisos', 'numero_desembarques', 'numero_puertas', 'capacidad_kg'],
   '07-PE': ['comentarios_fl'],
@@ -137,7 +137,7 @@ const QUICK_EDIT_LABELS_COR = Object.freeze({
   fecha_posible_recepcion_cubo: 'Posible recepción de cubo',
   fecha_minuta_revision_ajuste: 'Revisión por Ajuste',
   fecha_liberacion_ajuste: 'Liberado por Ajuste',
-  evaluacion_subcontrato: 'Evaluación Subcontrato'
+  evaluacion_subcontrato: 'Evaluación Subcontrato',
   ajustador: 'Ajustador',
   numero_pisos: 'No. Pisos',
   numero_desembarques: 'No. Desembarques',
@@ -654,6 +654,42 @@ function interactionValue_cor(value) {
   return text.length > 1200 ? text.slice(0, 1200) + '…' : text;
 }
 
+async function recordDashboardEdit_cor(req, connection, current, updated, field, nextValue, bulk = false) {
+  const id = Number(current.id_ins_fl);
+  const previousValue = String(current[field] ?? '');
+  const currentStatus = String(current.estatus || '').trim();
+  const label = QUICK_EDIT_LABELS_COR[field];
+  const reference = String((updated && updated.referencia_sitio) || current.referencia_sitio || id);
+  return interactionsService.recordFromRequest_gnral(req, {
+    tipo_interaccion: field === 'estatus' ? 'CAMBIAR_ESTATUS' : 'EDITAR',
+    modulo: 'instalaciones-dashboard',
+    entidad: 'equipo',
+    id_referencia: reference,
+    titulo: bulk ? 'Edición masiva desde Modo Junta' : field === 'estatus' ? 'Cambio de estatus desde Modo Junta' : 'Edición rápida desde Modo Junta',
+    descripcion: label + ' actualizado en ' + reference + '.',
+    ruta_destino: 'instalaciones-dashboard',
+    payload_json: {
+      id_ins_fl: id,
+      id_proyecto: (updated && updated.id_proyecto) || current.id_proyecto || null,
+      proyecto: (updated && updated.proyecto) || current.proyecto || null,
+      referencia_sitio: (updated && updated.referencia_sitio) || current.referencia_sitio || null,
+      campo: field,
+      valor_anterior: interactionValue_cor(previousValue),
+      valor_nuevo: interactionValue_cor(nextValue),
+      estatus_anterior: currentStatus,
+      estatus_actual: (updated && updated.estatus) || currentStatus
+    },
+    detalle_json: {
+      source: bulk ? 'instalaciones-dashboard-modo-junta-masivo' : 'instalaciones-dashboard-modo-junta',
+      section_before: currentStatus,
+      section_after: (updated && updated.estatus) || currentStatus,
+      field
+    },
+    metodo_http: 'PATCH',
+    endpoint: req.originalUrl || (bulk ? '/api/instalaciones/dashboard/reporte/edicion-masiva' : '/api/instalaciones/dashboard/reporte/:id_ins_fl/celda')
+  }, { executor: connection });
+}
+
 async function updateQuickEdit_cor(req, userId, idInsFl, body = {}) {
   if (!Number.isInteger(userId) || userId <= 0) {
     throw makeError_cor(401, 'INSTALACIONES_DASHBOARD_USER_REQUIRED', 'Sesión sin usuario válido.');
@@ -713,36 +749,7 @@ async function updateQuickEdit_cor(req, userId, idInsFl, body = {}) {
     }
 
     const updated = await repository.getReportRowById_cor(id, connection, false);
-    const label = QUICK_EDIT_LABELS_COR[field];
-    const reference = String((updated && updated.referencia_sitio) || current.referencia_sitio || id);
-    const interaction = await interactionsService.recordFromRequest_gnral(req, {
-      tipo_interaccion: field === 'estatus' ? 'CAMBIAR_ESTATUS' : 'EDITAR',
-      modulo: 'instalaciones-dashboard',
-      entidad: 'equipo',
-      id_referencia: reference,
-      titulo: field === 'estatus' ? 'Cambio de estatus desde Modo Junta' : 'Edición rápida desde Modo Junta',
-      descripcion: label + ' actualizado en ' + reference + '.',
-      ruta_destino: 'instalaciones-dashboard',
-      payload_json: {
-        id_ins_fl: id,
-        id_proyecto: (updated && updated.id_proyecto) || current.id_proyecto || null,
-        proyecto: (updated && updated.proyecto) || current.proyecto || null,
-        referencia_sitio: (updated && updated.referencia_sitio) || current.referencia_sitio || null,
-        campo: field,
-        valor_anterior: interactionValue_cor(previousValue),
-        valor_nuevo: interactionValue_cor(nextValue),
-        estatus_anterior: currentStatus,
-        estatus_actual: (updated && updated.estatus) || currentStatus
-      },
-      detalle_json: {
-        source: 'instalaciones-dashboard-modo-junta',
-        section_before: currentStatus,
-        section_after: (updated && updated.estatus) || currentStatus,
-        field
-      },
-      metodo_http: 'PATCH',
-      endpoint: req.originalUrl || '/api/instalaciones/dashboard/reporte/:id_ins_fl/celda'
-    }, { executor: connection });
+    const interaction = await recordDashboardEdit_cor(req, connection, current, updated, field, nextValue);
 
     await connection.commit();
     // Guardado humano confirmado: reconciliar solo este equipo y el campo editado.
@@ -765,11 +772,130 @@ async function updateQuickEdit_cor(req, userId, idInsFl, body = {}) {
   }
 }
 
+// Una transacción para toda la columna, no una petición por equipo.
+async function updateBulkEdit_cor(req, userId, body = {}, canAccessRow) {
+  if (!Number.isSafeInteger(userId) || userId <= 0)
+    throw makeError_cor(401, 'USER_REQUIRED', 'Sesión inválida.');
+  if (req?.viewerContext?.active)
+    throw makeError_cor(403, 'VIEWER_READ_ONLY', 'Visor de solo lectura.');
+  if (!booleanQuery_cor(body.modo_junta))
+    throw makeError_cor(400, 'MEETING_MODE_REQUIRED', 'Modo Junta requerido.');
+
+  const field = String(body.campo || '').trim();
+  const section = String(body.seccion || '').trim();
+  const allowed = QUICK_EDIT_FIELDS_COR[section];
+  if (!(allowed instanceof Set) || !allowed.has(field) ||
+      !Object.prototype.hasOwnProperty.call(QUICK_EDIT_LABELS_COR, field))
+    throw makeError_cor(403, 'FIELD_NOT_ALLOWED', 'Campo no autorizado.');
+  if (typeof canAccessRow !== 'function')
+    throw makeError_cor(403, 'SCOPE_FORBIDDEN', 'Alcance de información no disponible.');
+
+  const items = body.equipos;
+  if (!Array.isArray(items) || !items.length || items.length > 100)
+    throw makeError_cor(400, 'INVALID_SELECTION', 'Selecciona entre 1 y 100 equipos.');
+  if (typeof body.valor !== 'string')
+    throw makeError_cor(400, 'INVALID_VALUE', 'Valor no válido.');
+
+  const expected = new Map();
+  for (const item of items) {
+    const id = item?.id_ins_fl;
+    if (!Number.isSafeInteger(id) || id <= 0 || expected.has(id) ||
+        !Object.prototype.hasOwnProperty.call(item, 'valor_anterior') ||
+        (item.valor_anterior !== null && typeof item.valor_anterior !== 'string'))
+      throw makeError_cor(400, 'INVALID_EQUIPMENT', 'Equipo duplicado o selección inválida.');
+    expected.set(id, String(item.valor_anterior ?? ''));
+  }
+
+  const ids = [...expected.keys()].sort((a,b) => a-b);
+  const nextValue = normalizeQuickEditValue_cor(field, body.valor);
+  if (['ajustador','subcontratista'].includes(field)) {
+    const catalog = await require('../instalaciones-programacion-personal/instalaciones-programacion-personal.service').catalogoAsignacion_cor();
+    const options = catalog[field];
+    if (!Array.isArray(options) || (nextValue !== '' && !options.includes(nextValue)))
+      throw makeError_cor(400, 'PERSONAL_INVALID', 'Selecciona personal activo del catálogo.');
+  }
+  const rules = await repository.getRulesDate_cor();
+  const connection = await db.getConnection();
+  const changes = [];
+  let resultRows = [];
+  try {
+    await connection.beginTransaction();
+    const currentRows = await repository.getReportRowsByIds_cor(ids, connection, true);
+    if (currentRows.length !== ids.length)
+      throw makeError_cor(409, 'MISSING_EQUIPMENT', 'Existen equipos no disponibles.');
+
+    for (const row of currentRows) {
+      const id = Number(row.id_ins_fl);
+      if (canAccessRow(row) !== true)
+        throw makeError_cor(403, 'SCOPE_FORBIDDEN', 'Equipo fuera de tu alcance.');
+      if (Number(row.activo) !== 1 || String(row.estatus || '').trim() !== section)
+        throw makeError_cor(409, 'SECTION_CHANGED', 'Un equipo cambió de condición.', {id_ins_fl:id});
+      const previousValue = String(row[field] ?? '');
+      if (previousValue !== expected.get(id))
+        throw makeError_cor(409, 'STALE_VALUE', 'Un equipo fue modificado por otro usuario.', {id_ins_fl:id});
+      if (previousValue !== nextValue) changes.push(row);
+    }
+
+    const changedIds = changes.map(row => Number(row.id_ins_fl));
+    if (changedIds.length) {
+      const affected = await repository.updateReportFieldsBulk_cor(changedIds, field, nextValue, connection, allowed);
+      if (affected !== changedIds.length)
+        throw makeError_cor(409, 'UPDATE_CONFLICT', 'Actualización incompleta.');
+    }
+    resultRows = changedIds.length
+      ? await repository.getReportRowsByIds_cor(ids, connection)
+      : currentRows;
+    const updatedMap = new Map(resultRows.map(row => [Number(row.id_ins_fl),row]));
+    if (updatedMap.size !== ids.length || ids.some(id=>!updatedMap.has(id)))
+      throw makeError_cor(409, 'UPDATE_CONFLICT', 'No se pudieron verificar los equipos.');
+    for (const current of changes) {
+      const updated = updatedMap.get(Number(current.id_ins_fl));
+      if (String(updated[field] ?? '') !== nextValue)
+        throw makeError_cor(409, 'UPDATE_CONFLICT', 'El valor almacenado no coincide.');
+      await recordDashboardEdit_cor(req, connection, current, updated, field, nextValue, true);
+    }
+    await connection.commit();
+  } catch (error) {
+    try { await connection.rollback(); } catch (_) {}
+    throw error;
+  } finally { connection.release(); }
+
+  // INT9 se ejecuta después del commit; un fallo aquí no revierte FL.
+  const reconciliationWarnings = [];
+  for (const row of changes) {
+    const id = Number(row.id_ins_fl);
+    let warning = false;
+    for (const engine of [ajusteInt9, montajeInt9]) {
+      try {
+        const result = await engine.notifySaved(id, [field]);
+        if (['ERROR_PENDIENTE_CONCILIACION','REQUIERE_ATENCION'].includes(result?.estado))
+          warning = true;
+      } catch (error) {
+        warning = true;
+        console.error('[INSTALACIONES_DASHBOARD_BULK_INT9]', id, error?.code || 'ERROR');
+      }
+    }
+    if (warning) reconciliationWarnings.push(id);
+  }
+  // No devolver información de filas que salieron del alcance al reasignarlas.
+  const removedIds = resultRows.filter(row => !canAccessRow(row)).map(row=>Number(row.id_ins_fl));
+  return {
+    field, value:nextValue, selected:ids.length, changed:changes.length,
+    unchanged:ids.length-changes.length, reconciliation_warnings:reconciliationWarnings,
+    removed_ids:removedIds,
+    rows:resultRows.filter(row=>!removedIds.includes(Number(row.id_ins_fl))).map(row=>({
+      ...row, notificaciones:notificationsForRow_cor(row,rules.fecha_actual)
+    }))
+  };
+}
+
 module.exports = {
   PERMISSIONS_COR,
   REPORT_SECTIONS_COR,
   getBootstrap_cor,
   getSummary_cor,
   getReport_cor,
-  updateQuickEdit_cor
+  updateQuickEdit_cor,
+  updateBulkEdit_cor
 };
+

@@ -81,6 +81,21 @@
         </div>
       </div>
       <div id="idb-cor-report-scope" class="idb-cor-scope-banner" hidden></div>
+      <div id="idb-cor-bulk-bar" class="idb-cor-bulk-bar" hidden>
+        <div><strong id="idb-cor-bulk-title">Edición masiva</strong>
+          <span id="idb-cor-bulk-count" aria-live="polite">0 equipos seleccionados</span></div>
+        <label id="idb-cor-bulk-field-label" hidden>Campo
+          <select id="idb-cor-bulk-field" class="idb-cor-cell-editor-control"></select>
+        </label>
+        <label class="idb-cor-bulk-value-label">Nuevo valor
+          <span id="idb-cor-bulk-value"></span>
+        </label>
+        <div class="idb-cor-bulk-actions">
+          <button type="button" id="idb-cor-bulk-cancel" class="idb-cor-btn">Cancelar</button>
+          <button type="button" id="idb-cor-bulk-save" class="idb-cor-btn idb-cor-btn-primary" disabled>Aplicar cambios</button>
+        </div>
+        <p id="idb-cor-bulk-message" role="status"></p>
+      </div>
       <div id="idb-cor-report-result"
            data-permission-code="INSTALACIONES_DASHBOARD_REPORTE_SECCION_LISTADO.VER">
         <div class="idb-cor-empty idb-cor-inline-empty">
@@ -189,3 +204,4 @@
     <p id="idb-cor-status">Selecciona supervisores para consultar el Dashboard.</p>
   </section>
 </div>
+
