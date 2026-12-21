@@ -110,7 +110,7 @@ const REPORT_SECTIONS_COR = Object.freeze([
 const QUICK_EDIT_BASE_FIELDS_COR = ['ciudad', 'supervisor_fl', 'vendedor'];
 const QUICK_EDIT_EXTRA_FIELDS_COR = Object.freeze({
   '02-OC': ['fecha_posible_recepcion_cubo'],
-  '04-M': ['fecha_minuta_revision_ajuste', 'fecha_liberacion_ajuste'],
+  '04-M': ['fecha_minuta_revision_ajuste', 'fecha_liberacion_ajuste','evaluacion_subcontrato'],
   '05-PA': ['ajustador', 'numero_pisos', 'numero_desembarques', 'numero_puertas', 'capacidad_kg'],
   '06-A': ['numero_pisos', 'numero_desembarques', 'numero_puertas', 'capacidad_kg'],
   '07-PE': ['comentarios_fl'],
@@ -137,6 +137,7 @@ const QUICK_EDIT_LABELS_COR = Object.freeze({
   fecha_posible_recepcion_cubo: 'Posible recepción de cubo',
   fecha_minuta_revision_ajuste: 'Revisión por Ajuste',
   fecha_liberacion_ajuste: 'Liberado por Ajuste',
+  evaluacion_subcontrato: 'Evaluación Subcontrato'
   ajustador: 'Ajustador',
   numero_pisos: 'No. Pisos',
   numero_desembarques: 'No. Desembarques',

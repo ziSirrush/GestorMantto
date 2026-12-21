@@ -359,6 +359,7 @@ async function listReportRows_cor(supervisors, status, currentYear, options = {}
        f.fecha_revision_supervisor,
        f.fecha_minuta_revision_ajuste,
        f.fecha_liberacion_ajuste,
+       f.evaluacion_subcontrato,
        f.fecha_cti,
        f.fecha_posible_inicio_ajuste,
        f.ajustador,
@@ -390,9 +391,16 @@ async function listReportRows_cor(supervisors, status, currentYear, options = {}
 // Las columnas autorizadas provienen del conjunto validado por el servicio.
 // No aceptar nombres de columnas libres recibidos directamente del cliente.
 
-async function getReportRowById_cor(idInsFl, executor = db, forUpdate = false) {
-  const id = Number(idInsFl);
-  if (!Number.isInteger(id) || id <= 0) return null;
+async function getReportRowsByIds_cor(idsInsFl, executor = db, forUpdate = false) {
+  if (!Array.isArray(idsInsFl) || !idsInsFl.length) return [];
+
+  const ids = idsInsFl.map(Number);
+
+  if (ids.some(id => !Number.isSafeInteger(id) || id <= 0)) {
+    return [];
+  }
+
+  const uniqueIds = [...new Set(ids)].sort((a, b) => a - b);
   const lockSql = forUpdate ? ' FOR UPDATE' : '';
   const [rows] = await executor.query(
     `SELECT
@@ -448,10 +456,21 @@ async function getReportRowById_cor(idInsFl, executor = db, forUpdate = false) {
        f.activo,
        f.updated_at
      FROM ins_fl f
-     WHERE f.id_ins_fl = ?
-     LIMIT 1${lockSql}`,
-    [id]
+     WHERE f.id_ins_fl IN (${placeholders_cor(uniqueIds)})
+     ORDER BY f.id_ins_fl ASC${lockSql}`,
+    uniqueIds
   );
+
+  return rows;
+}
+
+async function getReportRowById_cor(idInsFl, executor = db, forUpdate = false) {
+  const rows = await getReportRowsByIds_cor(
+    [idInsFl],
+    executor,
+    forUpdate
+  );
+
   return rows[0] || null;
 }
 
@@ -470,6 +489,39 @@ async function updateReportField_cor(idInsFl, field, value, executor = db, allow
   return Number(result.affectedRows || 0);
 }
 
+async function updateReportFieldsBulk_cor(
+  idsInsFl,
+  field,
+  value,
+  executor = db,
+  allowedFields = null
+) {
+  if (!Array.isArray(idsInsFl) || !idsInsFl.length) return 0;
+
+  const ids = idsInsFl.map(Number);
+  const column = String(field || '').trim();
+
+  if (
+    ids.some(id => !Number.isSafeInteger(id) || id <= 0) ||
+    !(allowedFields instanceof Set) ||
+    !allowedFields.has(column) ||
+    !/^[a-z][a-z0-9_]*$/.test(column)
+  ) {
+    return 0;
+  }
+
+  const uniqueIds = [...new Set(ids)].sort((a, b) => a - b);
+
+  const [result] = await executor.query(
+    `UPDATE ins_fl
+     SET \`${column}\` = ?
+     WHERE id_ins_fl IN (${placeholders_cor(uniqueIds)})
+       AND activo = 1`,
+    [value, ...uniqueIds]
+  );
+
+  return Number(result.affectedRows || 0);
+}
 
 module.exports = {
   AJUSTE_STATUS_COR,
@@ -482,5 +534,8 @@ module.exports = {
   listActiveProjects_cor,
   listReportRows_cor,
   getReportRowById_cor,
-  updateReportField_cor
+  getReportRowsByIds_cor,
+  updateReportField_cor,
+  updateReportFieldsBulk_cor
 };
+

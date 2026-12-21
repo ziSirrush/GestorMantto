@@ -91,6 +91,7 @@
     '04-M': Object.freeze([
       ['Minuta Revisión de Ajuste','fecha_minuta_revision_ajuste','fecha'],
       ['Liberado por Ajuste','fecha_liberacion_ajuste','texto']
+      ['Evaluación Subcontrato','evaluacion_subcontrato','texto']
     ]),
     '05-PA': Object.freeze([
       ['No. Pisos','numero_pisos','texto'],
