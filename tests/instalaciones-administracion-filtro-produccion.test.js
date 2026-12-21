@@ -76,6 +76,8 @@ test('Filtro producción: no permite deducir datos de un grupo sin permiso de le
 test('Filtro producción: mantiene Todos y limita longitud; detalle continúa sin filtro de main',async()=>{
   const {service,req,calls}=setup(true);
   await assert.rejects(service.listProjects_cor(req,{estatus_produccion:'a'.repeat(256)}),{statusCode:400});
+  await assert.rejects(service.listProjects_cor(req,{estatus_produccion:['Fabricacion','En Sitio']}),{statusCode:400});
+  await assert.rejects(service.listProjects_cor(req,{estatus_produccion:{a:'Fabricacion'}}),{statusCode:400});
   await service.listProjects_cor(req,{estatus_produccion:''});
   assert.ok(calls.every(q=>!q.sql.includes('estatus_produccion')));
   calls.length=0;

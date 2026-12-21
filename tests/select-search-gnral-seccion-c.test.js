@@ -67,7 +67,7 @@ test('C01: mejora progresiva no opera sin popover nativo ni altera formularios o
   assert.match(src,/new win\.MutationObserver/);
   assert.match(src,/doc\.addEventListener\('mantto:logout',detach\)/);
   const index=read('index.html');
-  assert.match(index,/modules\/shared\/select-search_gnral\.js\?v=20261221-c01-lista-v002/);
+  assert.match(index,/modules\/shared\/select-search_gnral\.js\?v=20261221-c01-lista-v003/);
   assert.match(index,/modules\/shared\/select-search_gnral\.css\?v=20261221-c01-lista-v002/);
 });
 
@@ -174,4 +174,11 @@ test('C01 v2: permisos revocados y opciones sustituidas impiden una selección o
   f.setPermitted(false);emit(doc,'mantto:permissions-updated');
   assert.equal(popup(),undefined);
   assert.equal(emit(s,'pointerdown').defaultPrevented,undefined);
+});
+
+test('C01 v3: volver a pulsar el select cierra la lista sin reabrir con click',()=>{
+  const {s,emit,popup}=browserFixture();
+  emit(s,'pointerdown');emit(s,'click',{detail:1});assert.ok(popup());
+  emit(s,'pointerdown');emit(s,'click',{detail:1});assert.equal(popup(),undefined);
+  emit(s,'pointerdown');assert.ok(popup());
 });

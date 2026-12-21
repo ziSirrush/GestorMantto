@@ -449,7 +449,8 @@ function normalizeBrowse_cor(query = {}, permissions) {
   const supervisor = String(query.supervisor ?? '').trim();
   const limit = query.limit == null || query.limit === '' ? 20 : Number(query.limit);
   const offset = query.offset == null || query.offset === '' ? 0 : Number(query.offset);
-  if (search.length > 255 || estatus.length > 255 || productionStatus.length > 255 ||
+  if ((query.estatus_produccion != null && typeof query.estatus_produccion !== 'string') ||
+      search.length > 255 || estatus.length > 255 || productionStatus.length > 255 ||
       !Number.isSafeInteger(limit) || limit < 1 || limit > MAX_BROWSE_LIMIT_COR ||
       !Number.isSafeInteger(offset) || offset < 0 || offset > 1000000) {
     throw knownError_cor(400,'INSTALACIONES_ADMINISTRACION_FILTROS_INVALIDOS',

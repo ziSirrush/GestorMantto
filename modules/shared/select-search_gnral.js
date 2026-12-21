@@ -231,11 +231,22 @@
       return true;
     }
     function addControl(select){
+      let closedByPointer=false;
       const pointer=event=>{
+        closedByPointer=false;
         if(event.defaultPrevented||event.button!==0||!usable(select))return;
+        if(active?.select===select){
+          // La segunda pulsación cierra la lista como un select nativo.
+          closedByPointer=true;event.preventDefault();closeSearch(true);return;
+        }
         if(openSearch(select))event.preventDefault();
       };
       const click=event=>{
+        // El click posterior al pointerdown no debe volver a abrir el panel.
+        if(closedByPointer&&event.detail!==0){
+          closedByPointer=false;event.preventDefault();return;
+        }
+        closedByPointer=false;
         if(!event.defaultPrevented&&usable(select)&&openSearch(select))event.preventDefault();
       };
       select.addEventListener('pointerdown',pointer);
