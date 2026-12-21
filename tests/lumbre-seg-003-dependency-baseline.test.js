@@ -18,7 +18,12 @@ test('L-03: dependencias directas permanecen en las líneas corregidas', () => {
   assert.equal(manifest.dependencies['@azure/identity'], '4.13.0');
   assert.equal(manifest.dependencies.express, '^5.3.0');
   assert.equal(manifest.dependencies.multer, '^2.5.0');
-  assert.equal(manifest.dependencies.mysql2, '^3.24.6');
+  // GHSA-f763-mv98-7rv9: la linea anterior 3.24.6 ya no es segura.
+  // Mantener el rango corregido y la version reproducible del lockfile.
+  assert.equal(manifest.dependencies.mysql2, '^3.25.0');
+  assert.equal(lock.packages[''].dependencies.mysql2, '^3.25.0');
+  assert.equal(versionAt('node_modules/mysql2'), '3.25.0');
+  assert.equal(versionAt('node_modules/sql-escaper'), '1.10.5');
   assert.equal(manifest.overrides['@azure/msal-node'].uuid, '11.1.1');
 });
 
