@@ -9,7 +9,7 @@
   // [Aster | 2026-10-09 | ASTER-MG | FIX_INSTALACIONES_ADMINISTRACION_EDICION_FANTASMA_V001]
   // [Aster | 2026-10-09 | ASTER-MG | FIX_2_INSTALACIONES_ADMINISTRACION_AUTOGUARDADO_V001]
   // [Aster | 2026-10-09 | ASTER-MG | FIX_3_INSTALACIONES_ADMINISTRACION_INTEGRACION_QA_AUTOGUARDADO_V001]
-  const VERSION_COR='20261215-admin-fl-v001';
+  const VERSION_COR='20261221-filtro-produccion-v001';
   const ROOT='/api/instalaciones/administracion';
   const USER_IDS=new Set(['id_sup','id_asesor','id_admin']);
   const LABELS={
@@ -97,8 +97,8 @@
         const el=$(id);if(el){el.textContent='';el.innerHTML='';}
       }
       const input=$('iadm-cor-search-input');if(input)input.value='';
-      for(const id of ['iadm-cor-filter-status','iadm-cor-filter-supervisor']){
-        const select=$(id);if(select){select.value='';select.innerHTML='';select.disabled=false;}
+      for(const id of ['iadm-cor-filter-status','iadm-cor-filter-production','iadm-cor-filter-supervisor']){
+        const select=$(id);if(select){select.value='';select.innerHTML='';select.disabled=id==='iadm-cor-filter-production';}
       }
       if($('iadm-cor-project'))$('iadm-cor-project').hidden=true;
       if($('iadm-cor-projects'))$('iadm-cor-projects').hidden=false;
@@ -162,12 +162,15 @@
   function queryFilters_cor(offset,limit){
     const q=raw($('iadm-cor-search-input')?.value);
     const statusSelect=$('iadm-cor-filter-status');
+    const productionSelect=$('iadm-cor-filter-production');
     const supervisorSelect=$('iadm-cor-filter-supervisor');
     const estatus=statusSelect&&!statusSelect.disabled?raw(statusSelect.value):'';
+    const production=productionSelect&&!productionSelect.disabled?raw(productionSelect.value):'';
     const supervisor=supervisorSelect&&!supervisorSelect.disabled?raw(supervisorSelect.value):'';
     const query=new URLSearchParams({limit:String(limit),offset:String(offset)});
     if(q)query.set('q',q);
     if(estatus)query.set('estatus',estatus);
+    if(production)query.set('estatus_produccion',production);
     if(supervisor)query.set('supervisor',supervisor);
     return query.toString();
   }
@@ -304,8 +307,11 @@
     const data=await api(ROOT+'/filtros');
     if(!isCurrentContext_cor(epoch))return false;
     const statusNode=$('iadm-cor-filter-status');
+    const productionNode=$('iadm-cor-filter-production');
     const supervisorNode=$('iadm-cor-filter-supervisor');
     const priorStatus=raw(statusNode?.value),priorSupervisor=raw(supervisorNode?.value);
+    const priorProduction=raw(productionNode?.value);
+    const productionStatuses=Array.isArray(data.estatus_produccion)?data.estatus_produccion:[];
     const statuses=Array.isArray(data.estatus)?data.estatus:[];
     const supervisors=Array.isArray(data.supervisores)?data.supervisores:[];
     st.filterOptions=data;
@@ -314,6 +320,15 @@
       statusNode.innerHTML='<option value="">Todos los estatus</option>'+
         (allowed?statuses.map(value=>'<option value="'+esc(value)+'">'+esc(value)+'</option>').join(''):'');
       statusNode.disabled=!allowed;statusNode.value=allowed&&statuses.includes(priorStatus)?priorStatus:'';
+    }
+    if(productionNode){
+      const allowed=data.permisos?.estatus_produccion===true;
+      const labels=new Map([['Fabricacion','Fabricación'],['En Transito','En tránsito'],
+        ['En Sitio','En sitio'],['Sin Produccion','Sin producción'],['En Produccion','En producción']]);
+      productionNode.innerHTML='<option value="">Todos los estatus</option>'+
+        (allowed?productionStatuses.map(value=>'<option value="'+esc(value)+'">'+esc(labels.get(value)||value)+'</option>').join(''):'');
+      productionNode.disabled=!allowed;
+      productionNode.value=allowed&&productionStatuses.includes(priorProduction)?priorProduction:'';
     }
     if(supervisorNode){
       const allowed=data.permisos?.supervisor===true;
@@ -1281,13 +1296,13 @@
     if(st.bound)return;st.bound=true;
     ghost.bind(view());
     $('iadm-cor-search-form')?.addEventListener('submit',e=>{e.preventDefault();applyFilters_cor();});
-    for(const id of ['iadm-cor-filter-status','iadm-cor-filter-supervisor']){
+    for(const id of ['iadm-cor-filter-status','iadm-cor-filter-production','iadm-cor-filter-supervisor']){
       $(id)?.addEventListener('change',()=>applyFilters_cor());
     }
     $('iadm-cor-clear')?.addEventListener('click',()=>{
       if(!confirmLeave())return;
       const input=$('iadm-cor-search-input');if(input)input.value='';
-      for(const id of ['iadm-cor-filter-status','iadm-cor-filter-supervisor']){
+      for(const id of ['iadm-cor-filter-status','iadm-cor-filter-production','iadm-cor-filter-supervisor']){
         const n=$(id);if(n)n.value='';
       }
       st.projectsOffset=0;backToProjects_cor();search('');

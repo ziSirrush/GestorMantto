@@ -39,10 +39,11 @@
 /* [Aster | 2026-10-08 | ASTER-MG | FIX_1_INSTALACIONES_ADMINISTRACION_REDISENO_V001] */
 /* Navegacion por proyecto; los estilos existentes de detalle y formulario se conservan. */
 .iadm-cor-page [hidden]{display:none!important}
-.iadm-cor-browse-filters{grid-template-columns:minmax(220px,1.3fr) minmax(150px,.8fr) minmax(175px,.9fr) auto}
+.iadm-cor-browse-filters{grid-template-columns:minmax(0,1.3fr) repeat(3,minmax(0,1fr))}
+.iadm-cor-browse-filters .iadm-cor-search-field{min-width:0}
 .iadm-cor-search-field select{width:100%;box-sizing:border-box;min-height:42px;border:1px solid rgba(15,23,42,.16);border-radius:10px;background:var(--card,#fff);color:var(--text,#172033);padding:0 12px;font:inherit}
 .iadm-cor-search-field select:focus-visible{outline:2px solid var(--primary,#3157d5);outline-offset:2px}
-.iadm-cor-filter-actions{display:flex;align-items:stretch;gap:8px;min-height:42px}
+.iadm-cor-filter-actions{grid-column:1 / -1;justify-content:flex-end;display:flex;align-items:stretch;gap:8px;min-height:42px}
 .iadm-cor-project-card{display:flex;gap:15px;align-items:center;justify-content:space-between;width:100%;text-align:left;background:var(--card,#fff);border:1px solid rgba(15,23,42,.12);border-radius:13px;padding:14px 16px;font:inherit;color:var(--text,#172033);cursor:pointer}
 .iadm-cor-project-card:hover,.iadm-cor-project-card:focus-visible{border-color:var(--primary,#3157d5);background:rgba(49,87,213,.045);outline:0}
 .iadm-cor-project-main{display:grid;gap:4px;min-width:0}

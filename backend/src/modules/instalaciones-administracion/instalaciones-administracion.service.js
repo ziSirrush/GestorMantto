@@ -445,10 +445,11 @@ const MAX_BROWSE_LIMIT_COR = 50;
 function normalizeBrowse_cor(query = {}, permissions) {
   const search = String(query.q ?? '').trim();
   const estatus = String(query.estatus ?? '').trim();
+  const productionStatus = String(query.estatus_produccion ?? '').trim();
   const supervisor = String(query.supervisor ?? '').trim();
   const limit = query.limit == null || query.limit === '' ? 20 : Number(query.limit);
   const offset = query.offset == null || query.offset === '' ? 0 : Number(query.offset);
-  if (search.length > 255 || estatus.length > 255 ||
+  if (search.length > 255 || estatus.length > 255 || productionStatus.length > 255 ||
       !Number.isSafeInteger(limit) || limit < 1 || limit > MAX_BROWSE_LIMIT_COR ||
       !Number.isSafeInteger(offset) || offset < 0 || offset > 1000000) {
     throw knownError_cor(400,'INSTALACIONES_ADMINISTRACION_FILTROS_INVALIDOS',
@@ -461,6 +462,9 @@ function normalizeBrowse_cor(query = {}, permissions) {
   if (estatus && !permissions.proyecto.can_view) {
     throw knownError_cor(403,'INSTALACIONES_ADMINISTRACION_FILTRO_DENEGADO','No tienes permiso para filtrar por estatus.');
   }
+  if (productionStatus && !permissions?.produccion_logistica?.can_view) {
+    throw knownError_cor(403,'INSTALACIONES_ADMINISTRACION_FILTRO_DENEGADO','No tienes permiso para filtrar por estatus de produccion.');
+  }
   if (supervisor && !permissions?.responsables?.can_view) {
     throw knownError_cor(403,'INSTALACIONES_ADMINISTRACION_FILTRO_DENEGADO','No tienes permiso para filtrar por supervisor.');
   }
@@ -468,7 +472,7 @@ function normalizeBrowse_cor(query = {}, permissions) {
       (!/^[1-9]\d{0,14}$/.test(supervisor) || !Number.isSafeInteger(Number(supervisor)))) {
     throw knownError_cor(400,'INSTALACIONES_ADMINISTRACION_SUPERVISOR_INVALIDO','Supervisor invalido.');
   }
-  return {search,estatus,supervisor,limit,offset};
+  return {search,estatus,productionStatus,supervisor,limit,offset};
 }
 
 async function listProjects_cor(req, query = {}) {
@@ -497,6 +501,7 @@ async function listBrowseFilters_cor(req) {
   const scope = await resolveScope_cor(req);
   return repository.listBrowseFilters_cor({scope,
     canViewStatus:permissions.proyecto.can_view,
+    canViewProductionStatus:permissions.produccion_logistica?.can_view===true,
     canViewSupervisor:permissions.responsables?.can_view===true});
 }
 

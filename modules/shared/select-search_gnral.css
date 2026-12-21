@@ -1,37 +1,37 @@
-/* C01: estilos aislados; no reemplazan ni cambian los select nativos. */
-button.mg-select-search-trigger{
-  display:inline-flex;align-items:center;justify-content:center;gap:4px;
-  flex:0 0 auto;width:auto;max-width:100%;height:auto;min-height:26px;
-  margin:3px 0;padding:4px 8px;border:1px solid #CBD5E1;border-radius:6px;
-  background:#F8FAFC;color:#0D2E6E;font-size:11px;font-weight:800;line-height:1.2;
-  white-space:nowrap;cursor:pointer;vertical-align:middle;
+/* C01: buscador dentro de la lista; select original y flujo de formulario intactos. */
+.mg-select-search-popup{
+  position:fixed;inset:auto;margin:0;box-sizing:border-box;min-width:0;
+  flex-direction:column;gap:7px;padding:8px;border:1px solid var(--border,#CBD5E1);border-radius:10px;
+  background:var(--card,#fff);color:var(--text,#0F172A);box-shadow:0 10px 30px rgba(15,23,42,.19);
+  font:inherit;overflow:hidden;
 }
-button.mg-select-search-trigger::before{
-  content:"";width:9px;height:9px;border:1.5px solid currentColor;border-radius:50%;display:inline-block;
+.mg-select-search-popup:popover-open{display:flex}
+.mg-select-search-field{position:relative;flex:0 0 auto;min-width:0}
+.mg-select-search-field::before{
+  content:"";position:absolute;left:12px;top:50%;transform:translateY(-65%);
+  width:10px;height:10px;border:1.5px solid currentColor;border-radius:50%;pointer-events:none;color:var(--muted,#64748b);
 }
-button.mg-select-search-trigger:hover{background:#EAF1FF}
-button.mg-select-search-trigger:focus-visible,.mg-select-search-dialog button:focus-visible{
-  outline:2px solid #1B4FD8;outline-offset:2px;
+.mg-select-search-field::after{
+  content:"";position:absolute;left:22px;top:calc(50% + 3px);width:6px;height:1.5px;
+  transform:rotate(45deg);transform-origin:left center;background:var(--muted,#64748b);pointer-events:none;
 }
-.mg-select-search-dialog{
-  position:fixed;inset:0;margin:auto;width:min(440px,calc(100vw - 28px));max-width:calc(100vw - 28px);
-  max-height:min(75dvh,580px);padding:16px;border:1px solid #CBD5E1;border-radius:14px;
-  background:#fff;color:#0F172A;box-shadow:0 18px 54px rgba(15,23,42,.24);overflow:auto;
-  font:inherit;
+.mg-select-search-popup input.mg-select-search-input{
+  display:block;box-sizing:border-box;width:100%;min-width:0;min-height:38px;margin:0;
+  padding:7px 9px 7px 34px;border:1px solid var(--border,#94A3B8);border-radius:7px;
+  background:var(--card,#fff);color:var(--text,#0F172A);font:inherit;
 }
-.mg-select-search-dialog::backdrop{background:rgba(15,23,42,.42)}
-.mg-select-search-header{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.mg-select-search-header h2{font-size:16px;margin:0;color:#0D2E6E}
-.mg-select-search-close{border:1px solid #CBD5E1;border-radius:7px;padding:6px 10px;color:#334155;background:#fff;cursor:pointer}
-.mg-select-search-current,.mg-select-search-status{margin:9px 0;color:#475569;font-size:12px;overflow-wrap:anywhere}
-input.mg-select-search-input{
-  display:block;box-sizing:border-box;width:100%;min-height:40px;padding:8px 10px;border:1px solid #94A3B8;
-  border-radius:8px;background:#fff;color:#0F172A;font:inherit;
+.mg-select-search-input:focus-visible,.mg-select-search-option:focus-visible{
+  outline:2px solid var(--primary,#3157d5);outline-offset:-2px;
 }
-.mg-select-search-results{display:grid;gap:4px;max-height:44dvh;overflow:auto}
-button.mg-select-search-option{
-  display:block;width:100%;box-sizing:border-box;text-align:left;min-height:36px;
-  background:#F8FAFC;border:1px solid #E2E8F0;border-radius:7px;padding:8px 10px;
-  color:#0F172A;cursor:pointer;white-space:normal;overflow-wrap:anywhere;font:inherit;
+.mg-select-search-results{display:grid;gap:3px;min-height:0;overflow:auto;overscroll-behavior:contain;flex:1 1 auto}
+.mg-select-search-status{flex:0 0 auto;margin:0;padding:2px 4px;color:var(--muted,#475569);font-size:11px;overflow-wrap:anywhere}
+.mg-select-search-popup button.mg-select-search-option{
+  display:block;width:100%;box-sizing:border-box;text-align:left;min-height:34px;margin:0;
+  background:transparent;border:1px solid transparent;border-radius:6px;padding:7px 9px;
+  color:inherit;cursor:pointer;white-space:normal;overflow-wrap:anywhere;font:inherit;
 }
-button.mg-select-search-option:hover,button.mg-select-search-option.is-selected{background:#EAF1FF;border-color:#93C5FD;color:#0D2E6E}
+.mg-select-search-popup button.mg-select-search-option.is-selected{font-weight:700}
+.mg-select-search-popup button.mg-select-search-option:hover,
+.mg-select-search-popup button.mg-select-search-option.is-active{
+  background:rgba(49,87,213,.10);border-color:rgba(49,87,213,.30);
+}

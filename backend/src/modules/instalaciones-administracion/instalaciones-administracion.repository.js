@@ -266,7 +266,7 @@ function parseProjectKey_cor(value) {
   throw error;
 }
 
-function buildBrowseWhere_cor({ scope, search = '', estatus = '', supervisor = '', visibleFields = [], projectKey = null }) {
+function buildBrowseWhere_cor({ scope, search = '', estatus = '', productionStatus = '', supervisor = '', visibleFields = [], projectKey = null }) {
   const allowed = new Set(safeOperationalColumns_cor(visibleFields));
   const conditions = ['1 = 1'];
   const params = [];
@@ -290,6 +290,11 @@ function buildBrowseWhere_cor({ scope, search = '', estatus = '', supervisor = '
     conditions.push('TRIM(f.estatus) = ?');
     params.push(estatus);
   }
+  if (productionStatus) {
+    if (!allowed.has('estatus_produccion')) throw new Error('Filtro estatus de produccion sin permiso.');
+    conditions.push('TRIM(f.estatus_produccion) = ?');
+    params.push(productionStatus);
+  }
   if (supervisor) {
     if (!allowed.has('id_sup')) throw new Error('Filtro supervisor sin permiso.');
     if (supervisor === 'SIN_ASIGNAR') conditions.push('f.id_sup IS NULL');
@@ -303,8 +308,8 @@ function buildBrowseWhere_cor({ scope, search = '', estatus = '', supervisor = '
   return {sql: `WHERE ${conditions.join(' AND ')}${scoped.sql}`, params, allowed};
 }
 
-async function listProjects_cor({ scope, search, estatus, supervisor, visibleFields, limit = 20, offset = 0 }) {
-  const built = buildBrowseWhere_cor({scope,search,estatus,supervisor,visibleFields});
+async function listProjects_cor({ scope, search, estatus, productionStatus, supervisor, visibleFields, limit = 20, offset = 0 }) {
+  const built = buildBrowseWhere_cor({scope,search,estatus,productionStatus,supervisor,visibleFields});
   const fromWhere = `FROM ins_fl f ${built.sql}`;
   const [totalRows] = await db.query(
     `SELECT COUNT(*) AS total FROM (
@@ -330,9 +335,9 @@ async function listProjects_cor({ scope, search, estatus, supervisor, visibleFie
   })),total:Number(totalRows[0]?.total||0),limit,offset};
 }
 
-async function listProjectEquipments_cor({ scope, projectKey, search, estatus, supervisor,
+async function listProjectEquipments_cor({ scope, projectKey, search, estatus, productionStatus, supervisor,
   visibleFields, limit = 30, offset = 0 }) {
-  const built = buildBrowseWhere_cor({scope,projectKey,search,estatus,supervisor,visibleFields});
+  const built = buildBrowseWhere_cor({scope,projectKey,search,estatus,productionStatus,supervisor,visibleFields});
   const columns = BROWSE_SUMMARY_FIELDS_COR.filter(field => built.allowed.has(field));
   const canSeeSupervisor = built.allowed.has('id_sup');
   const fromWhere = `FROM ins_fl f ${canSeeSupervisor ? 'LEFT JOIN usuarios u ON u.id_SB = f.id_sup' : ''} ${built.sql}`;
@@ -349,9 +354,9 @@ async function listProjectEquipments_cor({ scope, projectKey, search, estatus, s
   return {data:rows,total:Number(totalRows[0]?.total||0),limit,offset};
 }
 
-async function listBrowseFilters_cor({scope,canViewStatus,canViewSupervisor}) {
+async function listBrowseFilters_cor({scope,canViewStatus,canViewProductionStatus,canViewSupervisor}) {
   const scoped = scopeClause_cor(scope,'f');
-  let estatus = [], supervisores = [];
+  let estatus = [], estatusProduccion = [], supervisores = [];
   let unassigned = false;
   if (canViewStatus) {
     const [rows] = await db.query(
@@ -360,6 +365,14 @@ async function listBrowseFilters_cor({scope,canViewStatus,canViewSupervisor}) {
        ORDER BY value ASC LIMIT 251`,scoped.params
     );
     estatus = rows.slice(0,250).map(row => row.value);
+  }
+  if (canViewProductionStatus) {
+    const [rows] = await db.query(
+      `SELECT DISTINCT TRIM(f.estatus_produccion) AS value FROM ins_fl f
+       WHERE NULLIF(TRIM(f.estatus_produccion),'') IS NOT NULL ${scoped.sql}
+       ORDER BY value ASC LIMIT 251`,scoped.params
+    );
+    estatusProduccion = rows.slice(0,250).map(row => row.value);
   }
   if (canViewSupervisor) {
     const [rows] = await db.query(
@@ -374,8 +387,8 @@ async function listBrowseFilters_cor({scope,canViewStatus,canViewSupervisor}) {
     );
     unassigned = Number(missing[0]?.hay_sin_asignar||0)===1;
   }
-  return {estatus,supervisores,sin_supervisor:unassigned,
-    permisos:{estatus:Boolean(canViewStatus),supervisor:Boolean(canViewSupervisor)}};
+  return {estatus,estatus_produccion:estatusProduccion,supervisores,sin_supervisor:unassigned,
+    permisos:{estatus:Boolean(canViewStatus),estatus_produccion:Boolean(canViewProductionStatus),supervisor:Boolean(canViewSupervisor)}};
 }
 
 
