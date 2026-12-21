@@ -103,9 +103,11 @@ test('Frontend recalcula KPI VA filtrados y advierte subtotales MP', () => {
   assert.match(source, /adeudo>adeudoPorProyecto\.get\(key\)/);
   assert.match(source, /adeudo_va_verificado===false/);
   assert.match(source, /Adeudo VA y el Adeudo Total son subtotales/);
-  assert.match(details, /deudaNoVerificada/);
-  assert.match(details, /No verificado/);
-  assert.match(details, /adeudo_advertencia/);
+  // Sin relación validada, el detalle operativo se mantiene y los tres
+  // importes se omiten por completo (no se representan como $0 ni enlaces).
+  assert.match(details, /const deudaNoVerificada=metrics\.adeudo_verificado===false\|\|metrics\.adeudo_es_parcial===true/);
+  assert.match(details, /const debtKpis=deudaNoVerificada\s*\?\s*'<p class="mg-project-debt-warning" role="status">Sin relación con Cobranza<\/p>'\s*:\s*'<div class="mg-project-kpis cols-3">'\+debtKpi/);
+  assert.match(details, /equipmentKpis\+callKpis\+debtKpis\+mtbcKpis\+rings/);
   assert.match(loader, /cobranza-uni\.js\?v=20261109-detail-navigation-v001/);
   assert.match(loader, /cobranza-uni\.css\?v=20261014-gc-paginacion-v001/);
   assert.match(index, /core\/details\.js\?v=[^"]+/);
