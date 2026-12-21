@@ -284,3 +284,98 @@ test('F3: la existencia de FK financiero contradictorio tambien falla cerrado co
   assert.equal(res.body.integridad.estado, 'PARCIAL_FK_CONFLICTIVO');
   assert.equal(res.body.integridad.pendientes, undefined);
 });
+
+test('Detalle operativo: NORTE 60 sin relación conserva equipos, tickets y métricas, sin importes', async () => {
+  const { protector, q } = protectorWith({ id: { valido: false, estado: 'SIN_ID_COBRANZA' } });
+  const res = response();
+  const payload = fixture();
+  payload.proyecto = { proyecto: 'NORTE 60', id_proyecto_cobranza: null };
+  payload.equipos = Array.from({ length: 3 }, (_, index) => ({ proyecto: 'NORTE 60', numero_equipo: 'E' + index }));
+  payload.tickets = [{ ticket: 123 }];
+  const before = { proyecto: structuredClone(payload.proyecto), equipos: structuredClone(payload.equipos), tickets: structuredClone(payload.tickets) };
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    await protector.envolverDetalleUni({ query: { detalle_operativo: '1' } }, res, async (_req, proxy) => proxy.json(payload));
+  } finally { console.warn = warn; }
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.ok, true);
+  assert.deepEqual(res.body.proyecto, before.proyecto);
+  assert.deepEqual(res.body.equipos, before.equipos);
+  assert.deepEqual(res.body.tickets, before.tickets);
+  assert.equal(res.body.project_metrics.llamadas_total_anio, 4);
+  assert.equal(res.body.project_metrics.adeudo_advertencia, 'Sin relación con Cobranza');
+  assert.equal(res.body.project_metrics.adeudo_estado, 'SIN_ID_COBRANZA');
+  assert.equal(res.body.project_metrics.adeudo_verificado, false);
+  for (const k of ['adeudo_mp', 'adeudo_va', 'adeudo_total', 'gestion_credito_id', 'adeudo_subtotal_validado', 'id_cobranza_validado']) {
+    assert.equal(res.body.project_metrics[k], null, k);
+  }
+  assert.equal(q.length, 0);
+  assert.doesNotMatch(JSON.stringify(res.body), /999999|999888|1999887/);
+});
+
+test('Detalle operativo: FK financiero contradictorio no publica subtotal parcial, links ni conteos', async () => {
+  const { protector } = protectorWith({ row: financial({ va_fk_conflictivos: 2 }) });
+  const res = response();
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    await protector.envolverDetalleUni({ query: { detalle_operativo: '1' } }, res, async (_req, proxy) => proxy.json(fixture()));
+  } finally { console.warn = warn; }
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.project_metrics.adeudo_estado, 'PARCIAL_FK_CONFLICTIVO');
+  assert.equal(res.body.project_metrics.adeudo_verificado, false);
+  for (const k of ['adeudo_mp', 'adeudo_va', 'adeudo_total', 'gestion_credito_id', 'adeudo_subtotal_validado', 'id_cobranza_validado']) {
+    assert.equal(res.body.project_metrics[k], null, k);
+  }
+  assert.deepEqual(res.body.project_metrics.adeudo_pendientes, {});
+  assert.doesNotMatch(JSON.stringify(res.body), /999999|999888|1999887|1200|1500/);
+});
+
+test('Detalle operativo: relación válida conserva los importes y enlace de GC', async () => {
+  const { protector } = protectorWith();
+  const res = response();
+  await protector.envolverDetalleUni({ query: { detalle_operativo: '1' } }, res, async (_req, proxy) => proxy.json(fixture()));
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.project_metrics.adeudo_verificado, true);
+  assert.equal(res.body.project_metrics.adeudo_total, 1500);
+  assert.equal(res.body.project_metrics.gestion_credito_id, 68);
+});
+
+test('Detalle operativo: solicitud explícita no evita errores de autorización ni 503 de validación', async () => {
+  const { protector, q } = protectorWith({ onQuery: async () => { throw new Error('Privado Aiven'); } });
+  const req = { query: { detalle_operativo: '1' } };
+  const denied = response();
+  await protector.envolverDetalleUni(req, denied, async (_req, proxy) => proxy.status(403).json({ ok: false, message: 'Acceso denegado' }));
+  assert.equal(denied.statusCode, 403);
+  assert.equal(q.length, 0);
+  const res = response();
+  const error = console.error;
+  console.error = () => {};
+  try {
+    await protector.envolverDetalleUni(req, res, async (_req, proxy) => proxy.json(fixture()));
+  } finally { console.error = error; }
+  assert.equal(res.statusCode, 503);
+  assert.doesNotMatch(JSON.stringify(res.body), /Privado|999999|999888/);
+});
+
+test('Detalle operativo: el frontend nuevo pide esta modalidad y jamás renderiza KPIs financieros sin verificar', () => {
+  const source = fs.readFileSync(path.join(root, 'core/details.js'), 'utf8');
+  const fallback = fs.readFileSync(path.join(root, 'modules/proyectos/proyectos.js'), 'utf8');
+  assert.ok(source.includes("'&detalle_operativo=1'"));
+  assert.ok(fallback.includes('qs({proyecto:project,detalle_operativo:1})'));
+  assert.ok(fallback.includes('Sin relación con Cobranza'));
+  const start = source.indexOf('const debtKpis=deudaNoVerificada');
+  const end = source.indexOf('const criticalPeriodSubtitle=', start);
+  assert.ok(start >= 0 && end > start);
+  const render = new Function('deudaNoVerificada', 'metrics', 'debtKpi', source.slice(start, end) + ';return debtKpis;');
+  const invalid = render(true, { adeudo_total: 999999 }, () => assert.fail('Un importe no verificado no puede renderizarse'));
+  assert.match(invalid, /Sin relación con Cobranza/);
+  assert.doesNotMatch(invalid, /999999|\$0|data-project-gc-id/);
+  const valid = render(false, { adeudo_total: 1500, adeudo_mp: 1200, adeudo_va: 300 }, (_key, label, value) => label + ':' + value);
+  assert.match(valid, /Adeudo Total:1500/);
+  assert.match(valid, /Adeudo MP:1200/);
+  assert.match(valid, /Adeudo VA:300/);
+  assert.doesNotMatch(valid, /Sin relación con Cobranza/);
+  assert.ok(source.includes('equipmentKpis+callKpis+debtKpis+mtbcKpis+rings'));
+});

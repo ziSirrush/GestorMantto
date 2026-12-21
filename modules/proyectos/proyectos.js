@@ -1,5 +1,5 @@
 (function(){
-  const MODULE_VERSION = '20260921-proyectos-metricas-anuales-v006';
+  const MODULE_VERSION = '20261221-proyectos-detalle-operativo-v001';
   const state = {
     loaded:false,
     filtersLoaded:false,
@@ -257,9 +257,9 @@
     setText('proy-detail-sub','Consultando detalle desde Aiven...');
     if(body)body.innerHTML='<div class="proy-card proy-empty">Cargando detalle...</div>';
     try{
-      const data=await fetchJson('/api/proyectos/detalle?'+qs({proyecto:project}));
+      const data=await fetchJson('/api/proyectos/detalle?'+qs({proyecto:project,detalle_operativo:1}));
       if(!hasProyectoDetalle(data))throw new Error('La ruta no trajo detalle de proyecto.');
-      setText('proy-detail-sub','Equipos, tickets y KPIs del proyecto');
+      setText('proy-detail-sub','Equipos, tickets y KPIs del proyecto'+(normalizeDetalle(data).project_metrics?.adeudo_verificado===false?' · Sin relación con Cobranza':''));
       renderDetail(data);
     }catch(e){
       if(body)body.innerHTML='<div class="proy-card proy-empty">'+esc(e.message)+'</div>';

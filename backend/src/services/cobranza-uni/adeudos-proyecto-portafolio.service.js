@@ -171,8 +171,8 @@ function crearProtectorAdeudosPortafolioUni({ consultar, resolverIdentidad } = {
       await protegerPayloadUni(capture.payload);
       // El frontend legacy convierte NULL/NaN a $0. Para una respuesta no
       // verificable, devolver 200 permitiria mostrar un falso adeudo $0.
-      // La ruta de error existente presenta al usuario el mensaje siguiente;
-      // no se suprime el error con un subtotal parcial.
+      // El cliente nuevo puede solicitar solo el detalle operativo, pero
+      // nunca se publica el subtotal parcial ni se habilitan enlaces de adeudo.
       if (capture.payload.project_metrics.adeudo_verificado !== true) {
         const integridad = capture.payload.project_metrics;
         console.warn('[COBRANZA_UNI_FASE_3] Detalle con relacion no verificable', JSON.stringify({
@@ -180,6 +180,15 @@ function crearProtectorAdeudosPortafolioUni({ consultar, resolverIdentidad } = {
           estado: integridad.adeudo_estado,
           pendientes: integridad.adeudo_pendientes || {}
         }));
+        // Solo los clientes que soportan la respuesta operativa sin importes
+        // pueden continuar. Los anteriores conservan el 409: podrian mostrar
+        // NULL como $0. La identidad y el alcance no se relajan.
+        if (req.query?.detalle_operativo === '1') {
+          bloquearFinanzasUni(capture.payload, integridad.adeudo_estado, 'Sin relación con Cobranza');
+          integridad.adeudo_subtotal_validado = null;
+          integridad.id_cobranza_validado = null;
+          return res.status(capture.code).json(capture.payload);
+        }
         return res.status(409).json({
           ok: false,
           code: 'COBRANZA_PROYECTO_NO_VERIFICADA',

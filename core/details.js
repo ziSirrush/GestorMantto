@@ -1360,7 +1360,7 @@
 
     async function load(year){
       selectedYear=Number(year)||currentYear;
-      const data=await fetchJson('/api/proyectos/detalle/'+encodeURIComponent(proyecto)+'?anio_tickets='+encodeURIComponent(selectedYear));
+      const data=await fetchJson('/api/proyectos/detalle/'+encodeURIComponent(proyecto)+'?anio_tickets='+encodeURIComponent(selectedYear)+'&detalle_operativo=1');
       const p=data.proyecto||data.data?.proyecto||{};
       const photoProjectId=String(p.proyecto_busqueda||p.proyecto_codigo||p.proyecto||proyecto).trim();
       const photoResponse=photoProjectId?await optionalJson('/api/portafolio/proyectos/'+encodeURIComponent(photoProjectId)+'/fotografias'):null;
@@ -1380,8 +1380,9 @@
       const deudaNoVerificada=metrics.adeudo_verificado===false||metrics.adeudo_es_parcial===true;
       const debtSubtitleByKind={gc:'Abrir Gestión de Crédito',mp:'Abrir Mantenimiento Preventivo',va:'Abrir Venta Adicional'};
       const debtKpi=(kind,label,value,icon,tone)=>{const clickable=gestionCreditoId>0&&!deudaNoVerificada;const subtitle=deudaNoVerificada?'Importe bloqueado por validación':(clickable?debtSubtitleByKind[kind]:'Sin Gestión de Crédito relacionada');return '<article class="mg-project-kpi mg-project-kpi-'+esc(tone)+(clickable?' mg-project-kpi-link':'')+'"'+(clickable?' data-project-gc-id="'+esc(gestionCreditoId)+'" data-project-debt-kind="'+esc(kind)+'" tabindex="0" role="button"':'')+'><span class="mg-project-kpi-icon" aria-hidden="true">'+esc(icon)+'</span><strong>'+esc(deudaNoVerificada?'No verificado':money(value))+'</strong><span>'+esc(label)+'</span><small>'+esc(subtitle)+'</small></article>';};
-      const debtWarning=deudaNoVerificada?'<p class="mg-project-debt-warning" role="status">⚠️ '+esc(metrics.adeudo_advertencia||'No fue posible verificar de forma segura los importes de Cobranza United.')+'</p>':'';
-      const debtKpis=debtWarning+'<div class="mg-project-kpis cols-3">'+debtKpi('gc','Adeudo Total',metrics.adeudo_total,'💰','red')+debtKpi('mp','Adeudo MP',metrics.adeudo_mp,'🧾','amber')+debtKpi('va','Adeudo VA',metrics.adeudo_va,'➕','indigo')+'</div>';
+      const debtKpis=deudaNoVerificada
+        ? '<p class="mg-project-debt-warning" role="status">Sin relación con Cobranza</p>'
+        : '<div class="mg-project-kpis cols-3">'+debtKpi('gc','Adeudo Total',metrics.adeudo_total,'💰','red')+debtKpi('mp','Adeudo MP',metrics.adeudo_mp,'🧾','amber')+debtKpi('va','Adeudo VA',metrics.adeudo_va,'➕','indigo')+'</div>';
       const criticalPeriodSubtitle='≥ '+esc(metrics.criticos_min_fallas||3)+' fallas BLT · '+esc(metrics.criticos_periodo_dias||35)+' días';
       const equipmentKpis='<div class="mg-project-kpis cols-3">'+kpi('Equipos activos',metrics.equipos_activos,'🛠️','green','Portafolio activo')+kpi('Equipos detenidos',metrics.equipos_detenidos,'⛔','red','No funcionando')+kpi('Críticos del período',metrics.equipos_criticos_periodo,'💥','indigo',criticalPeriodSubtitle)+'</div>';
       const callKpis='<div class="mg-project-kpis cols-4">'+kpi('Total de llamadas',metrics.llamadas_total_anio,'☎️','blue','Año actual')+kpi('Resp. BLT',metrics.llamadas_blt_anio,'🔧','indigo','Año actual')+kpi('Resp. Cliente',metrics.llamadas_cliente_anio,'👤','cyan','Año actual')+kpi('Sin responsable',metrics.llamadas_sin_responsable_anio,'❓','slate','Año actual')+'</div>';
