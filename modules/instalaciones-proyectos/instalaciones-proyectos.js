@@ -12,6 +12,12 @@ let PY_COBRANZA_POR_ID = {};
 const PY_PROYECTOS_PAGE_SIZE = 30;
 let PY_PROYECTOS_PAGE = 1;
 let PY_PROYECTOS_FILTER_SIGNATURE = '';
+let PY_PROJECT_TOTAL = 0, PY_PROJECT_META = null, PY_PROJECT_SCOPE = '', PY_PROJECT_REQUEST = 0, PY_SEARCH_TIMER = null;
+const PY_PROJECT_PAGES=window.ManttoInstalacionesProjectPages_cor.create((key,offset,metadata,limit)=>{
+  const params=new URLSearchParams(key);params.set('offset',String(offset));params.set('limit',String(limit));
+  if(metadata)params.set('metadata','1');
+  return pyFetchJson('/api/ins-fl/proyectos/paginados?'+params.toString());
+},PY_PROYECTOS_PAGE_SIZE);
 const PY_FOTO_ESTADOS_POR_PAGINA = 4;
 let PY_FOTO_PAGINA = 1;
 let PY_FOTO_FILTRO_SIGNATURE = '';
@@ -207,41 +213,8 @@ async function pyIncrementalCoordinated(cached){
 
 async function pySynchronizeLive(reason='manual'){
   if(PY_SYNC_IN_FLIGHT)return PY_SYNC_IN_FLIGHT;
-  PY_SYNC_IN_FLIGHT=(async()=>{
-    const filterState={
-      buscar:document.getElementById('py-f-buscar')?.value||'',
-      estado:document.getElementById('py-f-estado')?.value||'',
-      asesor:document.getElementById('py-f-asesor')?.value||'',
-      supervisor:document.getElementById('py-f-supervisor')?.value||'',
-      activo:document.getElementById('py-f-activo')?.value||'',
-      page:PY_PROYECTOS_PAGE
-    };
-    if(reason==='reconnect')pySetConnectionStatus('Conexion restablecida · sincronizacion incremental pendiente...');
-    else if(reason==='manual')pySetConnectionStatus('Actualizando Aiven...');
-    const warm=await pyLoadWarmCache();
-    let incremental=false;
-    if(warm){
-      try{incremental=await pyIncrementalCoordinated(warm);}
-      catch(error){console.warn('[INSTALACIONES] Delta no disponible; se usa carga completa.',error);}
-    }
-    if(!incremental)await pyCargarDesdeAiven();
-    pyRenderKPIs();
-    pyPopulateFiltrosBasicos();
-    const restore=(id,value)=>{
-      const el=document.getElementById(id);
-      if(el&&[...el.options||[]].some(option=>option.value===value))el.value=value;
-    };
-    const buscar=document.getElementById('py-f-buscar');if(buscar)buscar.value=filterState.buscar;
-    restore('py-f-estado',filterState.estado);restore('py-f-asesor',filterState.asesor);
-    restore('py-f-supervisor',filterState.supervisor);restore('py-f-activo',filterState.activo);
-    PY_PROYECTOS_PAGE=Math.max(1,filterState.page||1);
-    pyRenderProyectos();
-    pySetConnectionStatus('Aiven conectado · '+PY_EQUIPOS.length+' equipos'+(incremental?' · incremental':''));
-    return {ok:true,incremental:Boolean(incremental),reason};
-  })().catch(error=>{
-    pySetConnectionStatus(String(error?.message||error),true);
-    throw error;
-  }).finally(()=>{PY_SYNC_IN_FLIGHT=null;});
+  PY_SYNC_IN_FLIGHT=pyRenderProyectos(true).then(()=>({ok:true,reason}))
+    .finally(()=>{PY_SYNC_IN_FLIGHT=null;});
   return PY_SYNC_IN_FLIGHT;
 }
 function pyScheduleReconnectSync(){
@@ -261,17 +234,7 @@ function pyBindReconnect(){
 }
 
 async function pyCargarDesdeAiven(){
-  const [equiposJson,fotosJson,cacheState]=await Promise.all([
-    pyFetchJson('/api/ins-fl?limit=5000'),
-    pyFetchJson('/api/ins-fl/proyectos/fotografias?limit=5000').catch(()=>({data:[]})),
-    pyFetchJson('/api/ins-fl/cache-state').catch(()=>null)
-  ]);
-  const rows=Array.isArray(equiposJson.data)?equiposJson.data:[];
-  pyApplyRows(rows);
-  const fotosPorProyecto=new Map((Array.isArray(fotosJson.data)?fotosJson.data:[]).map(f=>[String(f['ID Proyecto']||'').trim(),f]));
-  PY_PROYECTOS.forEach(p=>{const f=fotosPorProyecto.get(String(p['ID Proyecto']||'').trim());if(f)Object.assign(p,f);});
-  await pySaveWarmCache(rows,cacheState?.scope_signature,equiposJson?.sync_cursor||null);
-  await pyCargarComentariosJunta();
+  return pyRenderProyectos(true);
 }
 
 /* =========================================================
@@ -612,36 +575,27 @@ function pyContarFotos(r){
 }
 
 function pyRenderKPIs(){
-  const total = PY_PROYECTOS.length;
-  const cerrados = PY_PROYECTOS.filter(pyEsCerrado).length;
-  const activos = total - cerrados;
-  const totalEquipos = PY_EQUIPOS.length;
-  const conFoto = PY_PROYECTOS.filter(pyTieneFoto).length;
-
-  const activosKpis = document.getElementById('py-kpis-activos');
-  if(!activosKpis) return;
-  activosKpis.innerHTML = `
-    <div class="py-card"><div class="label">Proyectos activos</div><div class="value" style="color:var(--accent)">${activos}</div></div>
-    <div class="py-card"><div class="label">Equipos totales</div><div class="value">${totalEquipos}</div></div>
-  `;
+  const summary=PY_PROJECT_META?.summary||{};
+  const activos=Math.max(0,Number(summary.proyectos||0)-Number(summary.cerrados||0));
+  const activosKpis=document.getElementById('py-kpis-activos');
+  if(!activosKpis)return;
+  activosKpis.innerHTML=`<div class="py-card"><div class="label">Proyectos activos</div><div class="value" style="color:var(--accent)">${activos}</div></div>
+    <div class="py-card"><div class="label">Equipos totales</div><div class="value">${Number(summary.equipos||0)}</div></div>`;
 }
 
-
 function pyPopulateFiltrosBasicos(){
-  const estados = [...new Set(PY_PROYECTOS.map(r=>r.Estado).filter(Boolean))].sort();
-  const asesores = [...new Set(PY_PROYECTOS.map(r=>r.Asesor).filter(Boolean))].sort();
-  const supervisores = [...new Set(PY_PROYECTOS.map(r=>r.Supervisor).filter(Boolean))].sort();
-  const activos = [...new Set(PY_PROYECTOS.map(r=>r['Activo / Inactivo']).filter(Boolean))].sort();
-  const setOptions=(id,placeholder,values)=>{const el=document.getElementById(id);if(el)el.innerHTML=`<option value="">${placeholder}</option>`+values.map(v=>`<option value="${pyEsc(v)}">${pyEsc(v)}</option>`).join('');};
-  setOptions('py-f-estado','Todos los estados',estados);
-  setOptions('py-f-asesor','Todo asesor',asesores);
-  setOptions('py-f-supervisor','Todo supervisor',supervisores);
-  setOptions('py-f-activo','Activo/Inactivo',activos);
-  setOptions('py-f-estado-cerrados','Todos los estados',estados);
-  setOptions('py-f-asesor-cerrados','Todo asesor',asesores);
-  setOptions('py-f-supervisor-cerrados','Todo supervisor',supervisores);
-  const estadosFoto=[...new Set(PY_PROYECTOS.filter(pyTieneFoto).map(r=>r.Estado).filter(Boolean))].sort();
-  setOptions('py-f-estado-fotos','Selecciona un estado...',estadosFoto);
+  const options=PY_PROJECT_META?.options||{};
+  const setOptions=(id,placeholder,values,format=value=>value)=>{
+    const el=document.getElementById(id);if(!el)return;
+    const selected=el.value;
+    el.innerHTML=`<option value="">${placeholder}</option>`+
+      (values||[]).map(value=>`<option value="${pyEsc(value)}">${pyEsc(format(value))}</option>`).join('');
+    if([...el.options].some(option=>option.value===selected))el.value=selected;
+  };
+  setOptions('py-f-estado','Todos los estados',options.estado);
+  setOptions('py-f-asesor','Todo asesor',options.asesor);
+  setOptions('py-f-supervisor','Todo supervisor',options.supervisor);
+  setOptions('py-f-activo','Activo/Inactivo',options.activo,value=>value==='1'?'Activo':'Inactivos');
 }
 function pyIrAModulo(route){
   if(window.ManttoRouter && typeof window.ManttoRouter.go==='function'){
@@ -689,31 +643,70 @@ function pyPopulateFiltroClientes(){
     clientesFiltrables.map(c => `<option value="${pyEsc(c.nombre)}">${pyEsc(c.nombre)} (${c.count})</option>`).join('');
 }
 
-function pyRenderProyectos(){
-  const buscar = document.getElementById('py-f-buscar').value.trim().toUpperCase();
-  const estado = document.getElementById('py-f-estado').value;
-  const asesor = document.getElementById('py-f-asesor').value;
-  const supervisor = document.getElementById('py-f-supervisor').value;
-  const activo = document.getElementById('py-f-activo').value;
-  const filterSignature = JSON.stringify([buscar, estado, asesor, supervisor, activo]);
-  if(filterSignature !== PY_PROYECTOS_FILTER_SIGNATURE){
-    PY_PROYECTOS_FILTER_SIGNATURE = filterSignature;
-    PY_PROYECTOS_PAGE = 1;
+function pyProjectIdentity(){
+  return window.ManttoHttp?.scopeKey?.()||JSON.stringify(pyCacheIds());
+}
+async function pyRenderProyectos(refreshMetadata=false){
+  const identity=pyProjectIdentity();
+  if(identity!==PY_PROJECT_SCOPE){
+    PY_PROJECT_SCOPE=identity;PY_PROJECT_META=null;PY_PROJECT_TOTAL=0;
+    PY_PROYECTOS=[];PY_EQUIPOS=[];PY_PROYECTOS_PAGE=1;
+    PY_PROYECTOS_FILTER_SIGNATURE='';
+    for(const id of ['py-f-buscar','py-f-estado','py-f-asesor','py-f-supervisor','py-f-activo']){
+      const el=document.getElementById(id);if(el)el.value='';
+    }
+    pyRenderKPIs();pyPopulateFiltrosBasicos();
   }
-
-  let rows = PY_PROYECTOS.filter(r => !pyEsCerrado(r));
-  if(buscar) rows = rows.filter(r => [r.Proyecto, r['ID Proyecto'], r.Cliente].some(v => (v||'').toString().toUpperCase().includes(buscar)));
-  if(estado) rows = rows.filter(r => r.Estado === estado);
-  if(asesor) rows = rows.filter(r => r.Asesor === asesor);
-  if(supervisor) rows = rows.filter(r => r.Supervisor === supervisor);
-  if(activo) rows = rows.filter(r => r['Activo / Inactivo'] === activo);
-  rows = pyOrdenarPorProyecto(rows, 'Proyecto');
-
-  const tbody = document.getElementById('py-proyectos-tbody');
-  const totalPages = Math.max(1, Math.ceil(rows.length / PY_PROYECTOS_PAGE_SIZE));
-  PY_PROYECTOS_PAGE = Math.min(Math.max(PY_PROYECTOS_PAGE, 1), totalPages);
-  const start = (PY_PROYECTOS_PAGE - 1) * PY_PROYECTOS_PAGE_SIZE;
-  const pageRows = rows.slice(start, start + PY_PROYECTOS_PAGE_SIZE);
+  const params=new URLSearchParams({vista:'activos'});
+  const filterIds={q:'py-f-buscar',estado:'py-f-estado',asesor:'py-f-asesor',supervisor:'py-f-supervisor',activo:'py-f-activo'};
+  for(const [key,id] of Object.entries(filterIds)){
+    const value=String(document.getElementById(id)?.value||'').trim();
+    if(value)params.set(key,value);
+  }
+  const signature=params.toString();
+  if(signature!==PY_PROYECTOS_FILTER_SIGNATURE||refreshMetadata===true){
+    if(signature!==PY_PROYECTOS_FILTER_SIGNATURE)PY_PROYECTOS_PAGE=1;
+    PY_PROYECTOS_FILTER_SIGNATURE=signature;PY_PROJECT_PAGES.reset(signature);
+  }
+  PY_PROYECTOS_PAGE=Math.max(1,PY_PROYECTOS_PAGE);
+  const start=(PY_PROYECTOS_PAGE-1)*PY_PROYECTOS_PAGE_SIZE;
+  const withMetadata=refreshMetadata===true||!PY_PROJECT_META;
+  const request=++PY_PROJECT_REQUEST;
+  const current=()=>request===PY_PROJECT_REQUEST&&identity===pyProjectIdentity();
+  const tbody=document.getElementById('py-proyectos-tbody');
+  if(!tbody)return;
+  for(const id of ['py-proyectos-prev','py-proyectos-next']){
+    const btn=document.getElementById(id);if(btn)btn.disabled=true;
+  }
+  tbody.innerHTML='<tr><td colspan="9" class="py-empty">Consultando proyectos...</td></tr>';
+  let response;
+  try{
+    response=await PY_PROJECT_PAGES.request(start,withMetadata);
+    if(!current())return;
+    if(!Array.isArray(response.data)||!Number.isSafeInteger(Number(response.total))||Number(response.total)<0)throw new Error('Paginación de proyectos inválida.');
+    if(response.summary&&response.options){
+      PY_PROJECT_META={summary:response.summary,options:response.options,scope:response.scope_signature};
+      pyRenderKPIs();pyPopulateFiltrosBasicos();
+    }else if(PY_PROJECT_META&&PY_PROJECT_META.scope!==response.scope_signature){
+      PY_PROJECT_META=null;PY_PROYECTOS_PAGE=1;return pyRenderProyectos(true);
+    }
+  }catch(error){
+    if(current()){
+      tbody.innerHTML='<tr><td colspan="9" class="py-empty">'+pyEsc(error.message||error)+'</td></tr>';
+      pySetConnectionStatus(String(error.message||error),true);
+    }
+    return;
+  }
+  PY_PROJECT_TOTAL=Number(response.total);
+  const totalPages=Math.max(1,Math.ceil(PY_PROJECT_TOTAL/PY_PROYECTOS_PAGE_SIZE));
+  if(PY_PROYECTOS_PAGE>totalPages){PY_PROYECTOS_PAGE=totalPages;return pyRenderProyectos();}
+  PY_PROYECTOS=response.data.map((row,index)=>({
+    _id:index, Proyecto:row.proyecto,'ID Proyecto':row.id_proyecto,
+    Ciudad:row.ciudad,Estado:row.estado,'Numero de Equipos':row.equipos,
+    Asesor:row.asesor,Supervisor:row.supervisor,Cliente:row.cliente,
+    'Activo / Inactivo':Number(row.activo)===0?'Inactivos':'Activo'
+  }));
+  const pageRows=PY_PROYECTOS;
   if(!pageRows.length){
     tbody.innerHTML = '<tr><td colspan="9" class="py-empty">Sin resultados.</td></tr>';
   }else{
@@ -736,13 +729,15 @@ function pyRenderProyectos(){
   const previous = document.getElementById('py-proyectos-prev');
   const next = document.getElementById('py-proyectos-next');
   if(range){
-    const first = rows.length ? start + 1 : 0;
-    const last = rows.length ? start + pageRows.length : 0;
-    range.textContent = rows.length ? `Mostrando ${first}-${last} de ${rows.length}` : '0 proyectos';
+    const first = PY_PROJECT_TOTAL ? start + 1 : 0;
+    const last = PY_PROJECT_TOTAL ? start + pageRows.length : 0;
+    range.textContent = PY_PROJECT_TOTAL ? `Mostrando ${first}-${last} de ${PY_PROJECT_TOTAL}` : '0 proyectos';
   }
   if(page) page.textContent = PY_PROYECTOS_PAGE + ' / ' + totalPages;
   if(previous) previous.disabled = PY_PROYECTOS_PAGE <= 1;
   if(next) next.disabled = PY_PROYECTOS_PAGE >= totalPages;
+  pySetConnectionStatus('Aiven conectado · '+PY_PROJECT_TOTAL+' proyectos');
+  void PY_PROJECT_PAGES.prefetch();
 }
 
 function pyCambiarPaginaProyectos(delta){
@@ -1491,9 +1486,11 @@ async function pyAbrirEquipo(idEquipo){
 // [Lumbre | 2026-10-29 | LUMBRE-MG | EVENTOS_INSTALACIONES_COMPATIBLES_CSP_V001]
 function pyBindCspSafeEvents(){
   document.getElementById('py-proyectos-refresh')?.addEventListener('click',()=>window.ManttoInstalacionesProyectos?.reload());
-  document.getElementById('py-f-buscar')?.addEventListener('input',pyRenderProyectos);
+  document.getElementById('py-f-buscar')?.addEventListener('input',()=>{
+    clearTimeout(PY_SEARCH_TIMER);PY_SEARCH_TIMER=setTimeout(()=>pyRenderProyectos(),250);
+  });
   ['py-f-estado','py-f-asesor','py-f-supervisor','py-f-activo'].forEach(id=>{
-    document.getElementById(id)?.addEventListener('change',pyRenderProyectos);
+    document.getElementById(id)?.addEventListener('change',()=>{clearTimeout(PY_SEARCH_TIMER);pyRenderProyectos();});
   });
   document.getElementById('py-proyectos-prev')?.addEventListener('click',()=>pyCambiarPaginaProyectos(-1));
   document.getElementById('py-proyectos-next')?.addEventListener('click',()=>pyCambiarPaginaProyectos(1));
@@ -1505,24 +1502,9 @@ function pyBindCspSafeEvents(){
   document.getElementById('py-lightbox-next')?.addEventListener('click',()=>pyLightboxNav(1));
 }
 async function pyInit(){
-  const warm=await pyLoadWarmCache();
-  if(warm){
-    pyRenderKPIs();pyPopulateFiltrosBasicos();pyRenderProyectos();
-    const status=document.getElementById('py-aiven-status');
-    if(status)status.innerHTML='<span class="py-connection-dot"></span><span>Cache verificada · sincronizando cambios...</span>';
-  }
-  try{
-    let incremental=false;
-    if(warm){try{incremental=await pyIncrementalCoordinated(warm);}catch(error){console.warn('[INSTALACIONES] Delta no disponible; se usa carga completa.',error);}}
-    if(!incremental)await pyCargarDesdeAiven();
-    const status=document.getElementById('py-aiven-status');
-    if(status)status.innerHTML='<span class="py-connection-dot"></span><span>Aiven conectado · '+PY_EQUIPOS.length+' equipos'+(incremental?' · incremental':'')+'</span>';
-  }catch(error){ console.error(error); const page=document.getElementById('py-page'); if(page) page.insertAdjacentHTML('afterbegin',`<div class="py-note">No se pudieron cargar los datos desde Aiven: ${pyEsc(error.message||error)}</div>`); }
-  pyRenderKPIs();
-  pyPopulateFiltrosBasicos();
-  pyRenderProyectos();
+  await pyCargarDesdeAiven();
   document.addEventListener('keydown', (e)=>{
-    if(!document.getElementById('py-lightbox').classList.contains('open')) return;
+    if(!document.getElementById('py-lightbox')?.classList.contains('open')) return;
     if(e.key === 'ArrowLeft') pyLightboxNav(-1);
     else if(e.key === 'ArrowRight') pyLightboxNav(1);
     else if(e.key === 'Escape') pyCerrarLightbox();
@@ -1533,6 +1515,7 @@ async function pyOpenDeepLink(payload){
  if(!target)return;
  const project=PY_PROYECTOS.find(p=>pyNorm(p['ID Proyecto'])===pyNorm(target)||pyNorm(p.Proyecto)===pyNorm(target));
  if(project)await pyAbrirProyecto(project._id);
+ else if(window.ManttoDetails?.openProyecto)await window.ManttoDetails.openProyecto(target,{template:'cliente-unificado',source:'instalaciones-proyectos'});
 }
 async function pyMount(forceReload,payload){
  pyBindReconnect();

@@ -73,6 +73,7 @@ router.get('/cache-state', ...instalacionesGuard('INSTALACIONES_PROYECTOS_TABLA_
 router.get('/changes', ...instalacionesGuard('INSTALACIONES_PROYECTOS_TABLA_ACTIVOS_REGISTROS.VER'), insFlReadController.getInsFlChanges_cor);
 router.get('/', ...instalacionesGuard('INSTALACIONES_PROYECTOS_TABLA_ACTIVOS_REGISTROS.VER'), insFlReadController.getInsFl_cor);
 router.get('/proyectos', ...instalacionesGuard('INSTALACIONES_PROYECTOS_TABLA_ACTIVOS_REGISTROS.VER'), insFlReadController.getInsFlProjects_cor);
+router.get('/proyectos/paginados', ...instalacionesGuard('INSTALACIONES_PROYECTOS_TABLA_ACTIVOS_REGISTROS.VER'), insFlReadController.getInsFlProjectPage_cor);
 router.get(
   '/proyectos/fotografias',
   ...instalacionesGuard(PROJECT_DETAIL_PHOTO_ACCESS),

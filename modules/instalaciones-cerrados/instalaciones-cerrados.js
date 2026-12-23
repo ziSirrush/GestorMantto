@@ -5,9 +5,14 @@
 let proyectos = [];
 let equiposPorProyecto = {};
 let page = 1;
-let filterSignature = '';
+let filterSignature = '', total=0, metadata=null, scope='', requestSequence=0, searchTimer=null;
 
 const PAGE_SIZE = 30;
+const pages=window.ManttoInstalacionesProjectPages_cor.create((key,offset,includeMetadata,limit)=>{
+  const params=new URLSearchParams(key);params.set('offset',String(offset));params.set('limit',String(limit));
+  if(includeMetadata)params.set('metadata','1');
+  return getJson('/api/ins-fl/proyectos/paginados?'+params.toString());
+},PAGE_SIZE);
 const API = (window.MANTTO_API_BASE || 'http://localhost:3001').replace(/\/$/, '');
 const esc = value => String(value == null ? '' : value)
   .replace(/&/g, '&amp;')
@@ -76,21 +81,19 @@ function esCerrado(project){
 function options(id, label, values){
   const element = document.getElementById(id);
   if(element){
+    const selected=element.value;
     element.innerHTML = '<option value="">' + label + '</option>' +
       values.map(value => '<option value="' + esc(value) + '">' + esc(value) + '</option>').join('');
+    if([...element.options].some(option=>option.value===selected))element.value=selected;
   }
 }
 
 function populate(){
-  const closed = proyectos.filter(esCerrado);
-  options('ic-estado', 'Todos los estados', [...new Set(closed.map(row => row.estado).filter(Boolean))].sort());
-  options('ic-asesor', 'Todo asesor', [...new Set(closed.map(row => row.asesor).filter(Boolean))].sort());
-  options('ic-supervisor', 'Todo supervisor', [...new Set(closed.map(row => row.supervisor).filter(Boolean))].sort());
-  options(
-    'ic-anio',
-    'Todos los años',
-    [...new Set(closed.map(row => row.anio).filter(Boolean))].sort((a, b) => Number(b) - Number(a))
-  );
+  const list=metadata?.options||{};
+  options('ic-estado','Todos los estados',list.estado||[]);
+  options('ic-asesor','Todo asesor',list.asesor||[]);
+  options('ic-supervisor','Todo supervisor',list.supervisor||[]);
+  options('ic-anio','Todos los años',list.anio||[]);
 }
 
 function openProject(project){
@@ -104,41 +107,64 @@ function openProject(project){
   }
 }
 
-function render(){
-  const all = proyectos.length;
-  let rows = proyectos.filter(esCerrado);
-  const query = (document.getElementById('ic-buscar')?.value || '').trim().toUpperCase();
-  const estado = document.getElementById('ic-estado')?.value || '';
-  const asesor = document.getElementById('ic-asesor')?.value || '';
-  const supervisor = document.getElementById('ic-supervisor')?.value || '';
-  const anio = document.getElementById('ic-anio')?.value || '';
-  const nextSignature = JSON.stringify([query, estado, asesor, supervisor, anio]);
-  if(nextSignature !== filterSignature){
-    filterSignature = nextSignature;
-    page = 1;
+function identity(){
+  const auth=window.ManttoAuth;
+  return window.ManttoHttp?.scopeKey?.()||JSON.stringify([auth?.getActorUser?.()?.id_SB,auth?.getUser?.()?.id_SB,auth?.getViewUser?.()?.id_SB]);
+}
+async function render(refreshMetadata=false){
+  const currentScope=identity();
+  if(currentScope!==scope){
+    scope=currentScope;metadata=null;proyectos=[];total=0;page=1;filterSignature='';
+    for(const id of ['ic-buscar','ic-estado','ic-asesor','ic-supervisor','ic-anio']){
+      const el=document.getElementById(id);if(el)el.value='';
+    }
+    populate();
+    const kpis=document.getElementById('ic-kpis');if(kpis)kpis.innerHTML='';
   }
-
-  if(query){
-    rows = rows.filter(row =>
-      [row.proyecto, row.id, row.cliente]
-        .some(value => String(value || '').toUpperCase().includes(query))
-    );
+  const params=new URLSearchParams({vista:'cerrados'});
+  const filterIds={q:'ic-buscar',estado:'ic-estado',asesor:'ic-asesor',supervisor:'ic-supervisor',anio:'ic-anio'};
+  for(const [key,id] of Object.entries(filterIds)){
+    const value=String(document.getElementById(id)?.value||'').trim();
+    if(value)params.set(key,value);
   }
-  if(estado) rows = rows.filter(row => row.estado === estado);
-  if(asesor) rows = rows.filter(row => row.asesor === asesor);
-  if(supervisor) rows = rows.filter(row => row.supervisor === supervisor);
-  if(anio) rows = rows.filter(row => row.anio === anio);
-  rows.sort((a, b) => String(a.proyecto).localeCompare(String(b.proyecto), 'es', { sensitivity:'base' }));
-
-  const closed = proyectos.filter(esCerrado).length;
-  document.getElementById('ic-kpis').innerHTML =
-    '<div class="py-card"><div class="label">Proyectos cerrados</div><div class="value" style="color:var(--ok)">' + closed + '</div></div>' +
-    '<div class="py-card"><div class="label">% del total</div><div class="value">' + (all ? Math.round(closed / all * 100) : 0) + '%</div></div>';
-
-  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
-  page = Math.min(Math.max(page, 1), totalPages);
-  const start = (page - 1) * PAGE_SIZE;
-  const pageRows = rows.slice(start, start + PAGE_SIZE);
+  const signature=params.toString();
+  if(signature!==filterSignature||refreshMetadata===true){
+    if(signature!==filterSignature)page=1;
+    filterSignature=signature;pages.reset(signature);
+  }
+  page=Math.max(1,page);
+  const start=(page-1)*PAGE_SIZE;
+  const request=++requestSequence;
+  const current=()=>request===requestSequence&&currentScope===identity();
+  const tbody=document.getElementById('ic-tbody');
+  if(!tbody)return;
+  for(const id of ['ic-prev','ic-next']){const btn=document.getElementById(id);if(btn)btn.disabled=true;}
+  tbody.innerHTML='<tr><td colspan="9" class="py-empty">Consultando proyectos...</td></tr>';
+  let response;
+  try{
+    response=await pages.request(start,refreshMetadata===true||!metadata);
+    if(!current())return;
+    if(response.summary&&response.options){metadata={summary:response.summary,options:response.options,scope:response.scope_signature};populate();}
+    else if(metadata&&metadata.scope!==response.scope_signature){metadata=null;page=1;return render(true);}
+  }catch(error){
+    if(current()){
+      tbody.innerHTML='<tr><td colspan="9" class="py-empty">'+esc(error.message||error)+'</td></tr>';
+      const status=document.getElementById('ic-aiven-status');if(status)status.textContent=String(error.message||error);
+    }
+    return;
+  }
+  total=Number(response.total);
+  const totalPages=Math.max(1,Math.ceil(total/PAGE_SIZE));
+  if(page>totalPages){page=totalPages;return render();}
+  proyectos=response.data.map(row=>({id:row.id_proyecto,proyecto:row.proyecto,ciudad:row.ciudad,
+    estado:row.estado,asesor:row.asesor,supervisor:row.supervisor,cliente:row.cliente,
+    equipos:row.equipos,anio:row.anio}));
+  const summary=metadata?.summary||{};
+  const all=Number(summary.proyectos||0),closed=Number(summary.cerrados||0);
+  document.getElementById('ic-kpis').innerHTML=
+    '<div class="py-card"><div class="label">Proyectos cerrados</div><div class="value" style="color:var(--ok)">'+closed+'</div></div>'+
+    '<div class="py-card"><div class="label">% del total</div><div class="value">'+(all?Math.round(closed/all*100):0)+'%</div></div>';
+  const pageRows=proyectos;
   const body = document.getElementById('ic-tbody');
   if(!pageRows.length){
     body.innerHTML = '<tr><td colspan="9" class="py-empty">Sin resultados.</td></tr>';
@@ -159,13 +185,16 @@ function render(){
   const previous = document.getElementById('ic-prev');
   const next = document.getElementById('ic-next');
   if(range){
-    range.textContent = rows.length
-      ? ('Mostrando ' + (start + 1) + '-' + (start + pageRows.length) + ' de ' + rows.length)
+    range.textContent = total
+      ? ('Mostrando ' + (start + 1) + '-' + (start + pageRows.length) + ' de ' + total)
       : '0 proyectos';
   }
   if(pageLabel) pageLabel.textContent = page + ' / ' + totalPages;
   if(previous) previous.disabled = page <= 1;
   if(next) next.disabled = page >= totalPages;
+  const status=document.getElementById('ic-aiven-status');
+  if(status)status.innerHTML='<span class="py-connection-dot"></span><span>Aiven conectado · '+total+' proyectos</span>';
+  void pages.prefetch();
 }
 
 function changePage(delta){
@@ -182,16 +211,7 @@ function clearFilters(){
 }
 
 async function load(){
-  const response = await getJson('/api/ins-fl?limit=5000');
-  proyectos = build(Array.isArray(response.data) ? response.data : []);
-  page = 1;
-  populate();
-  render();
-  const status = document.getElementById('ic-aiven-status');
-  if(status){
-    status.innerHTML = '<span class="py-connection-dot"></span><span>Aiven conectado · ' +
-      proyectos.filter(esCerrado).length + ' cerrados</span>';
-  }
+  return render(true);
 }
 
 async function mount(force){
@@ -207,14 +227,17 @@ async function mount(force){
     view.innerHTML = await response.text();
     view.dataset.ready = '1';
     ['ic-buscar', 'ic-estado', 'ic-asesor', 'ic-supervisor', 'ic-anio'].forEach(id => {
-      document.getElementById(id)?.addEventListener(id === 'ic-buscar' ? 'input' : 'change', render);
+      document.getElementById(id)?.addEventListener(id === 'ic-buscar' ? 'input' : 'change',()=>{
+        clearTimeout(searchTimer);
+        if(id==='ic-buscar')searchTimer=setTimeout(()=>render(),250);else render();
+      });
     });
     document.getElementById('ic-limpiar')?.addEventListener('click', clearFilters);
     document.getElementById('ic-prev')?.addEventListener('click', () => changePage(-1));
     document.getElementById('ic-next')?.addEventListener('click', () => changePage(1));
     document.getElementById('ic-refresh')?.addEventListener('click', load);
     await load();
-  }
+  }else if(scope!==identity())await load();
   return true;
 }
 

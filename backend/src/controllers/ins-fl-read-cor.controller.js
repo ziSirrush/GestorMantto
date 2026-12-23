@@ -452,6 +452,114 @@ async function getInsFlProjects_cor(req, res) {
   }
 }
 
+// El listado navega por proyectos, no por los primeros N equipos.
+// El alcance se aplica a ins_fl ANTES de agrupar; no se exponen equipos ajenos.
+async function getInsFlProjectPage_cor(req, res) {
+  try {
+    const scope = await resolveScope_cor(req);
+    const query = req.query || {};
+    const view = String(query.vista || 'activos');
+    const offset = Number(query.offset || 0);
+    const limit = Number(query.limit || 30);
+    if (!['activos', 'cerrados'].includes(view) ||
+        !Number.isSafeInteger(offset) || offset < 0 ||
+        !Number.isSafeInteger(limit) || limit < 1 || limit > 300) {
+      return res.status(400).json({ok:false,message:'Vista o paginación inválida.'});
+    }
+    const requested = {};
+    for (const key of ['q','estado','asesor','supervisor','activo','anio']) {
+      const value = String(query[key] || '').trim();
+      if (value.length > 200) return res.status(400).json({ok:false,message:'Filtro demasiado largo.'});
+      requested[key] = value;
+    }
+    if ((requested.activo && !['0','1'].includes(requested.activo)) ||
+        (requested.anio && !/^(19|20)\d{2}$/.test(requested.anio))) {
+      return res.status(400).json({ok:false,message:'Filtro inválido.'});
+    }
+    const scopeParams = [], scopeWhere = [];
+    appendInformationScope_cor(scopeWhere, scopeParams, scope, 'f');
+    const where = scopeWhere.length ? 'WHERE ' + scopeWhere.join(' AND ') : '';
+    const closed = view === 'cerrados' ? 1 : 0;
+    // La fila representativa conserva el criterio histórico (menor id_ins_fl).
+    // Sin PP NS agrupamos por nombre; si también falta el nombre, por registro.
+    const cte = `WITH grupos AS (
+      SELECT CASE
+        WHEN NULLIF(TRIM(f.id_proyecto),'') IS NOT NULL THEN CONCAT('P:',TRIM(f.id_proyecto))
+        WHEN NULLIF(TRIM(f.proyecto),'') IS NOT NULL THEN CONCAT('N:',LOWER(TRIM(f.proyecto)))
+        ELSE CONCAT('R:',f.id_ins_fl) END AS project_key,
+        MIN(f.id_ins_fl) AS representative_id,
+        MAX(NULLIF(TRIM(f.id_proyecto),'')) AS id_proyecto,
+        COUNT(*) AS equipos,
+        SUM(CASE WHEN TRIM(COALESCE(f.estatus,''))='08-T' THEN 1 ELSE 0 END) AS equipos_terminados,
+        MAX(COALESCE(REGEXP_SUBSTR(CAST(f.anio_termino AS CHAR),'(19|20)[0-9]{2}'),
+                     REGEXP_SUBSTR(CAST(f.fecha_entrega_cliente AS CHAR),'(19|20)[0-9]{2}'))) AS anio
+      FROM ins_fl f ${where}
+      GROUP BY project_key
+    ), proyectos AS (
+      SELECT g.project_key, g.id_proyecto, f.proyecto, f.ciudad, f.estado,
+        f.vendedor AS asesor, f.supervisor_fl AS supervisor, f.cliente,
+        IF(COALESCE(f.activo,0)=0,0,1) AS activo,
+        g.equipos, g.equipos_terminados, g.anio,
+        IF(g.id_proyecto IS NOT NULL AND g.equipos=g.equipos_terminados,1,0) AS cerrado
+      FROM grupos g INNER JOIN ins_fl f ON f.id_ins_fl=g.representative_id
+    )`;
+    const conditions = ['cerrado = ?'];
+    const filters = [closed];
+    if (requested.q) {
+      // La búsqueda es literal incluso si se escriben % o _.
+      const pattern = '%' + requested.q.replace(/[!%_]/g, char => '!' + char) + '%';
+      conditions.push("(COALESCE(proyecto,'') LIKE ? ESCAPE '!' OR COALESCE(id_proyecto,'') LIKE ? ESCAPE '!' OR COALESCE(cliente,'') LIKE ? ESCAPE '!')");
+      filters.push(pattern, pattern, pattern);
+    }
+    for (const field of ['estado','asesor','supervisor','activo','anio']) {
+      if (!requested[field]) continue;
+      conditions.push(field + ' = ?');
+      filters.push(field === 'activo' ? Number(requested[field]) : requested[field]);
+    }
+    const filtered = conditions.join(' AND ');
+    // El LEFT JOIN conserva total aun cuando se solicita una página vacía.
+    const [rows] = await db.query(`${cte}, filtrados AS (
+      SELECT * FROM proyectos WHERE ${filtered}
+    )
+    SELECT t.total, p.* FROM (SELECT COUNT(*) AS total FROM filtrados) t
+    LEFT JOIN (
+      SELECT * FROM filtrados
+      ORDER BY COALESCE(proyecto,'') ASC, project_key ASC
+      LIMIT ? OFFSET ?
+    ) p ON 1=1
+    ORDER BY COALESCE(p.proyecto,'') ASC, p.project_key ASC`,
+      [...scopeParams, ...filters, limit, offset]);
+    const total = Number(rows[0]?.total || 0);
+    const data = rows.filter(row => row.project_key != null).map(({total:ignored,...row}) => ({
+      ...row, equipos:Number(row.equipos), equipos_terminados:Number(row.equipos_terminados),
+      activo:Number(row.activo), cerrado:Number(row.cerrado)
+    }));
+    const response = {ok:true,source:'aiven',data,total,limit,offset,
+      scope_signature:scopeSignature_cor(scope)};
+    // El cliente pide metadatos únicamente en la carga inicial y al actualizar.
+    if (String(query.metadata || '') === '1') {
+      const fields = closed ? ['estado','asesor','supervisor','anio'] : ['estado','asesor','supervisor','activo'];
+      const [summaryRows] = await db.query(`${cte}
+        SELECT COUNT(*) AS proyectos, COALESCE(SUM(cerrado),0) AS cerrados,
+               COALESCE(SUM(equipos),0) AS equipos FROM proyectos`, scopeParams);
+      const optionSql = fields.map(field => `SELECT '${field}' AS campo,
+        CAST(${field} AS CHAR) AS valor FROM proyectos
+        WHERE cerrado=? AND ${field} IS NOT NULL AND CAST(${field} AS CHAR)<>''
+        GROUP BY ${field}`).join(' UNION ALL ');
+      const [optionRows] = await db.query(`${cte} ${optionSql}`, [...scopeParams,...fields.map(() => closed)]);
+      const summary = summaryRows[0] || {};
+      response.summary = {proyectos:Number(summary.proyectos || 0),cerrados:Number(summary.cerrados || 0),
+        equipos:Number(summary.equipos || 0)};
+      response.options = Object.fromEntries(fields.map(field => [field,optionRows
+        .filter(row => row.campo === field).map(row => String(row.valor))
+        .sort((a,b) => field==='anio' ? Number(b)-Number(a) : a.localeCompare(b,'es'))]));
+    }
+    return res.json(response);
+  } catch (error) {
+    return res.status(statusFromError(error)).json({ok:false,message:error.message || 'Error consultando proyectos paginados.'});
+  }
+}
+
 async function getInsFlProjectPhotos_cor(req, res) {
   try {
     const scope = await resolveScope_cor(req);
@@ -630,6 +738,7 @@ module.exports = {
   getInsFl_cor,
   getInsFlById_cor,
   getInsFlProjects_cor,
+  getInsFlProjectPage_cor,
   getInsFlProjectPhotos_cor,
   getInsFlProjectPhotoManagementScope_cor,
   getInsFlClientConcentrate_cor
