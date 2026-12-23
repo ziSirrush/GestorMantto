@@ -20,11 +20,12 @@ test('F3 incremental: cursor compuesto ordena por updated_at e id sin quitar fal
   assert.match(src,/sync_cursor/);
 });
 
-test('F3 incremental: frontend usa solapamiento, merge por PK y carga completa de respaldo',()=>{
+test('F3: el frontend sustituye el snapshot limitado por páginas de proyectos y precarga completa',()=>{
   const src=fs.readFileSync(path.join(ROOT,'modules/instalaciones-proyectos/instalaciones-proyectos.js'),'utf8');
-  assert.match(src,/pyOverlapCursor/);
-  assert.match(src,/pyMergeRawRows/);
-  assert.match(src,/\/api\/ins-fl\/changes/);
-  assert.match(src,/Delta no disponible; se usa carga completa/);
-  assert.match(src,/pyCargarDesdeAiven/);
+  const init=src.slice(src.indexOf('async function pyInit()'),src.indexOf('async function pyOpenDeepLink'));
+  assert.match(init,/await pyCargarDesdeAiven\(\)/);
+  assert.doesNotMatch(init,/pyLoadWarmCache|pyIncrementalCoordinated/);
+  assert.match(src,/\/api\/ins-fl\/proyectos\/paginados\?/);
+  assert.match(src,/PY_PROJECT_PAGES\.prefetch\(\)/);
+  assert.doesNotMatch(src,/\/api\/ins-fl\?limit=5000/);
 });

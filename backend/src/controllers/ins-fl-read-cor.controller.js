@@ -539,15 +539,17 @@ async function getInsFlProjectPage_cor(req, res) {
     // El cliente pide metadatos únicamente en la carga inicial y al actualizar.
     if (String(query.metadata || '') === '1') {
       const fields = closed ? ['estado','asesor','supervisor','anio'] : ['estado','asesor','supervisor','activo'];
-      const [summaryRows] = await db.query(`${cte}
-        SELECT COUNT(*) AS proyectos, COALESCE(SUM(cerrado),0) AS cerrados,
-               COALESCE(SUM(equipos),0) AS equipos FROM proyectos`, scopeParams);
       const optionSql = fields.map(field => `SELECT '${field}' AS campo,
         CAST(${field} AS CHAR) AS valor FROM proyectos
         WHERE cerrado=? AND ${field} IS NOT NULL AND CAST(${field} AS CHAR)<>''
         GROUP BY ${field}`).join(' UNION ALL ');
-      const [optionRows] = await db.query(`${cte} ${optionSql}`, [...scopeParams,...fields.map(() => closed)]);
-      const summary = summaryRows[0] || {};
+      // Reutiliza la misma agrupación para KPIs y opciones de filtros.
+      const [optionRows] = await db.query(`${cte}
+        SELECT '__summary' AS campo, CAST(JSON_OBJECT(
+          'proyectos',COUNT(*),'cerrados',COALESCE(SUM(cerrado),0),
+          'equipos',COALESCE(SUM(equipos),0)) AS CHAR) AS valor FROM proyectos
+        UNION ALL ${optionSql}`, [...scopeParams,...fields.map(() => closed)]);
+      const summary = JSON.parse(optionRows.find(row => row.campo==='__summary')?.valor || '{}');
       response.summary = {proyectos:Number(summary.proyectos || 0),cerrados:Number(summary.cerrados || 0),
         equipos:Number(summary.equipos || 0)};
       response.options = Object.fromEntries(fields.map(field => [field,optionRows

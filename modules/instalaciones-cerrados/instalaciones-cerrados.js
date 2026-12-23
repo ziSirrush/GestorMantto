@@ -9,6 +9,7 @@ let filterSignature = '', total=0, metadata=null, scope='', requestSequence=0, s
 
 const PAGE_SIZE = 30;
 const pages=window.ManttoInstalacionesProjectPages_cor.create((key,offset,includeMetadata,limit)=>{
+  if(scope!==identity())throw new Error('El contexto de Instalaciones cambió.');
   const params=new URLSearchParams(key);params.set('offset',String(offset));params.set('limit',String(limit));
   if(includeMetadata)params.set('metadata','1');
   return getJson('/api/ins-fl/proyectos/paginados?'+params.toString());
@@ -241,6 +242,17 @@ async function mount(force){
   return true;
 }
 
+document.addEventListener('mantto:view-user-changed',()=>{
+  if(scope===identity())return;
+  requestSequence++;scope='';metadata=null;total=0;proyectos=[];
+  pages.reset('');
+  const host=document.getElementById('ic-tbody');if(host)host.innerHTML='';
+  const kpis=document.getElementById('ic-kpis');if(kpis)kpis.innerHTML='';
+  for(const id of ['ic-range','ic-page-number','ic-aiven-status']){const el=document.getElementById(id);if(el)el.textContent='';}
+  for(const id of ['ic-buscar','ic-estado','ic-asesor','ic-supervisor','ic-anio']){const el=document.getElementById(id);if(el)el.value='';}
+  populate();
+  if(document.getElementById('view-instalaciones-cerrados')?.classList.contains('active')&&host)void render(true);
+});
 window.ManttoInstalacionesCerrados = {
   init:() => mount(false),
   reload:() => load()

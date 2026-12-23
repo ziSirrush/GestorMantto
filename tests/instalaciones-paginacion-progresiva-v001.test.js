@@ -58,8 +58,7 @@ test('controlador pagina por proyecto, conserva alcance y calcula metadatos glob
   const db={query:async(sql,params)=>{
     queries.push({sql,params});
     if(sql.includes('SELECT t.total, p.*'))return [[{total:5230,project_key:'P:1',equipos:4,equipos_terminados:2,activo:1,cerrado:0}]];
-    if(sql.includes('SELECT COUNT(*) AS proyectos'))return [[{proyectos:7000,cerrados:1770,equipos:12345}]];
-    return [[{campo:'activo',valor:'1'}]];
+    return [[{campo:'__summary',valor:JSON.stringify({proyectos:7000,cerrados:1770,equipos:12345})},{campo:'activo',valor:'1'}]];
   }};
   const requireMock=name=>{
     if(name==='crypto')return require('node:crypto');
@@ -81,7 +80,9 @@ test('controlador pagina por proyecto, conserva alcance y calcula metadatos glob
   assert.match(queries[0].sql,/f\.id_admin IN \(\?\)/);
   assert.match(queries[0].sql,/g\.equipos=g\.equipos_terminados/);
   assert.match(queries[0].sql,/LIMIT \? OFFSET \?/);
-  assert.equal(queries.length,3);
+  assert.equal(queries.length,2);
+  assert.match(queries[1].sql,/JSON_OBJECT/);
+  assert.match(queries[1].sql,/UNION ALL/);
   queries.length=0;
   await module.exports.getInsFlProjectPage_cor({query:{vista:'cerrados',offset:60,anio:'2026'}},res);
   assert.equal(res.statusCode,200);

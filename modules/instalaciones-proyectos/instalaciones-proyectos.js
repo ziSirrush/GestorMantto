@@ -14,6 +14,7 @@ let PY_PROYECTOS_PAGE = 1;
 let PY_PROYECTOS_FILTER_SIGNATURE = '';
 let PY_PROJECT_TOTAL = 0, PY_PROJECT_META = null, PY_PROJECT_SCOPE = '', PY_PROJECT_REQUEST = 0, PY_SEARCH_TIMER = null;
 const PY_PROJECT_PAGES=window.ManttoInstalacionesProjectPages_cor.create((key,offset,metadata,limit)=>{
+  if(PY_PROJECT_SCOPE!==pyProjectIdentity())throw new Error('El contexto de Instalaciones cambió.');
   const params=new URLSearchParams(key);params.set('offset',String(offset));params.set('limit',String(limit));
   if(metadata)params.set('metadata','1');
   return pyFetchJson('/api/ins-fl/proyectos/paginados?'+params.toString());
@@ -1529,10 +1530,22 @@ async function pyMount(forceReload,payload){
    view.dataset.pyReady='1';
    pyBindCspSafeEvents();
    await pyInit();
- }
+ }else if(PY_PROJECT_SCOPE!==pyProjectIdentity())await pyCargarDesdeAiven();
  await pyOpenDeepLink(payload);
  return true;
 }
+// Cancela la precarga anterior y limpia datos sensibles en cambios del visor.
+document.addEventListener('mantto:view-user-changed',()=>{
+  if(PY_PROJECT_SCOPE===pyProjectIdentity())return;
+  PY_PROJECT_REQUEST++;PY_PROJECT_SCOPE='';PY_PROJECT_META=null;PY_PROJECT_TOTAL=0;
+  PY_PROJECT_PAGES.reset('');PY_PROYECTOS=[];PY_EQUIPOS=[];
+  const host=document.getElementById('py-proyectos-tbody');if(host)host.innerHTML='';
+  const kpis=document.getElementById('py-kpis-activos');if(kpis)kpis.innerHTML='';
+  for(const id of ['py-proyectos-range','py-proyectos-page','py-aiven-status']){const el=document.getElementById(id);if(el)el.textContent='';}
+  for(const id of ['py-f-buscar','py-f-estado','py-f-asesor','py-f-supervisor','py-f-activo']){const el=document.getElementById(id);if(el)el.value='';}
+  pyPopulateFiltrosBasicos();
+  if(document.getElementById('view-instalaciones-proyectos')?.classList.contains('active')&&host)void pyRenderProyectos(true);
+});
 Object.assign(window,{
   pyShowTab,pyRenderProyectos,pyCambiarPaginaProyectos,
   pyAbrirProyecto,pyAbrirEquipo,pyAbrirProyectoMantto,pyAbrirEquipoMantto,pyAbrirLightboxUna,pyAbrirLightboxProyecto,

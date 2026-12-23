@@ -24,11 +24,14 @@ test('F4: altas de instalaciones registra persistencia inmediata antes de recarg
   assert.match(src,/registerBeforeReload/);
 });
 
-test('F4: delta entre pestañas usa Web Locks y reaprovecha cache adelantada',()=>{
+test('F4: precarga progresiva reutiliza páginas y descarta consultas de otro alcance',()=>{
   const src=fs.readFileSync(path.join(ROOT,'modules/instalaciones-proyectos/instalaciones-proyectos.js'),'utf8');
-  assert.match(src,/navigator\.locks\?\.request/);
-  assert.match(src,/bltnow-instalaciones-proyectos-delta/);
-  assert.match(src,/pyCursorCompare/);
-  assert.match(src,/shared:true/);
-  assert.match(src,/pyIncrementalCoordinated\(warm\)/);
+  const helper=fs.readFileSync(path.join(ROOT,'modules/shared/instalaciones-project-pages_cor.js'),'utf8');
+  assert.match(src,/PY_PROJECT_PAGES\.request\(start,withMetadata\)/);
+  assert.match(src,/PY_PROJECT_PAGES\.prefetch\(\)/);
+  assert.match(helper,/pending\.get\(offset\)/);
+  assert.match(helper,/started!==generation/);
+  assert.match(helper,/scope!==response\.scope_signature/);
+  assert.match(src,/mantto:view-user-changed/);
+  assert.match(src,/PY_PROJECT_PAGES\.reset\(''\)/);
 });
