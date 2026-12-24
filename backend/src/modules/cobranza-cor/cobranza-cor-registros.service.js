@@ -124,12 +124,12 @@ function normalizePagoInput(payload, current) {
   };
 }
 
-async function canonicalPpnsWithAccess(ppnsValue, informationAccess) {
+async function canonicalPpnsWithAccess(ppnsValue, informationAccess,withDetail=false) {
   const ppns = requiredText(ppnsValue, 'PPNS', 100);
   const detail = await estadoCuentaService.detalleEstadoCuenta_cor(ppns, informationAccess);
   const canonical = cleanText(detail && detail.proyecto && detail.proyecto.ppns);
   if (!canonical) throw httpError(404, 'PPNS no encontrado o fuera del alcance autorizado.');
-  return canonical;
+  return withDetail?{ppns:canonical,integral:detail.integral?.habilitado===true}:canonical;
 }
 
 async function resolverConceptoFactura(connection, ppns, input) {
@@ -144,7 +144,8 @@ async function resolverConceptoFactura(connection, ppns, input) {
 }
 
 async function actualizarFactura_cor(ppnsValue, idFacturaValue, payload, informationAccess, actorUserId) {
-  const ppns = await canonicalPpnsWithAccess(ppnsValue, informationAccess);
+  const {ppns,integral}=await canonicalPpnsWithAccess(ppnsValue,informationAccess,true);
+  if(integral)return estadoCuentaService.mutarFacturaIntegral_cor(ppns,idFacturaValue,payload,informationAccess,actorUserId);
   const idFacturaCor = positiveId(idFacturaValue, 'idFacturaCor');
   const input = normalizeFacturaInput(payload);
   const connection = await repository.getConnection_cor();
@@ -188,7 +189,8 @@ async function actualizarFactura_cor(ppnsValue, idFacturaValue, payload, informa
 }
 
 async function eliminarFactura_cor(ppnsValue, idFacturaValue, informationAccess, actorUserId) {
-  const ppns = await canonicalPpnsWithAccess(ppnsValue, informationAccess);
+  const {ppns,integral}=await canonicalPpnsWithAccess(ppnsValue,informationAccess,true);
+  if(integral)return estadoCuentaService.mutarFacturaIntegral_cor(ppns,idFacturaValue,{},informationAccess,actorUserId,true);
   const idFacturaCor = positiveId(idFacturaValue, 'idFacturaCor');
   const connection = await repository.getConnection_cor();
   try {

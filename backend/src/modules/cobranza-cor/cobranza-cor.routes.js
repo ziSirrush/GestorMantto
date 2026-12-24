@@ -80,6 +80,9 @@ router.delete('/estados-cuenta/:ppns/pagos/:idPagoCor/facturas/:idFacturaCor', .
 router.post('/estados-cuenta/:ppns/facturas/:idFacturaCor/pagos-manuales', ...requireEstadosCuentaCor, rejectViewerMutation_cor, manualPayments.handler_cor('crear'));
 router.put('/estados-cuenta/:ppns/facturas/:idFacturaCor/pagos-manuales/:idRelPago', ...requireEstadosCuentaCor, rejectViewerMutation_cor, manualPayments.handler_cor('editar'));
 router.post('/estados-cuenta/:ppns/facturas/:idFacturaCor/pagos-manuales/:idRelPago/revertir', ...requireEstadosCuentaCor, rejectViewerMutation_cor, manualPayments.handler_cor('revertir'));
+router.post('/estados-cuenta/:ppns/cerrar', ...requireEstadosCuentaCor, rejectViewerMutation_cor, manualPayments.requireEditIfEnabled_cor, controller.cerrarEstadoCuenta_cor);
+router.post('/estados-cuenta/:ppns/facturas/:idFacturaCor/aplicar-credito', ...requireEstadosCuentaCor, rejectViewerMutation_cor, manualPayments.handler_cor('aplicarCredito'));
+router.post('/estados-cuenta/:ppns/facturas/:idFacturaCor/devolver-credito', ...requireEstadosCuentaCor, rejectViewerMutation_cor, manualPayments.handler_cor('devolverCredito'));
 router.get('/estados-cuenta/:ppns', ...requireEstadosCuentaCor, controller.detalleEstadoCuenta_cor);
 
 router.get('/aditivas', ...requireAditivasCor, controller.aditivas_cor);

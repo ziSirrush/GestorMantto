@@ -146,6 +146,17 @@ async function estadoCuentaSchemaModes_cor(connection) {
   return {manual:pagosManualesColumnsReady_cor(pagos),seccionD:seccionDColumnsReady_cor(fuente)};
 }
 
+async function estadoCuentaIntegralReady_cor(connection) {
+  const [rows]=await connection.query(
+    'SELECT TABLE_NAME AS table_name,COLUMN_NAME AS column_name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN (?,?,?,?)',
+    ['cobranza_rel_pagos',TABLES_COR.fuente,TABLES_COR.facturas,TABLES_COR.aditivas]);
+  const keys=new Set(rows.map(r=>r.table_name+'.'+r.column_name));
+  return ['cobranza_rel_pagos.importe_cobertura','cobranza_rel_pagos.id_rel_pago_credito',
+    'cobranza_fuente_cor.edo_cuenta_cerrado','cobranza_fuente_cor.edo_cuenta_cerrado_en','cobranza_fuente_cor.edo_cuenta_cerrado_por',
+    'cobranza_facturas_cor.es_provisional','cobranza_aditivas_cor.fondo_garantia','cobranza_aditivas_cor.porcentaje_fondo_garantia',
+    'cobranza_aditivas_cor.deuda','cobranza_aditivas_cor.fecha_promesa_pago'].every(k=>keys.has(k));
+}
+
 async function insertRecord_cor(connection, tableName, record) {
   if (!Object.values(TABLES_COR).includes(tableName)) {
     throw new Error(`Tabla Cobranza COR no autorizada: ${tableName}`);
@@ -164,8 +175,9 @@ async function insertRecord_cor(connection, tableName, record) {
 }
 
 async function updateAditiva_cor(connection, idAditivaCor, record) {
-  const assignments = ADITIVA_MUTABLE_COLUMNS_COR.map((column) => `${column} = ?`);
-  const values = ADITIVA_MUTABLE_COLUMNS_COR.map((column) =>
+  const columns=[...ADITIVA_MUTABLE_COLUMNS_COR,...['fondo_garantia','porcentaje_fondo_garantia','deuda','fecha_promesa_pago'].filter(k=>Object.hasOwn(record||{},k))];
+  const assignments = columns.map((column) => `${column} = ?`);
+  const values = columns.map((column) =>
     Object.prototype.hasOwnProperty.call(record || {}, column) ? record[column] : null
   );
   values.push(idAditivaCor);
@@ -421,7 +433,7 @@ async function getEstadoCuentaByPpns_cor(connection, ppns, visibleUserIds = null
   return rows[0] || null;
 }
 
-async function listFuenteEstadoCuenta_cor(connection, ppns, seccionD = false) {
+async function listFuenteEstadoCuenta_cor(connection, ppns, seccionD = false, integral = false) {
   const keys = Array.isArray(ppns) ? ppns : [ppns];
   if (!keys.length) return [];
   const match = Array.isArray(ppns)
@@ -438,6 +450,7 @@ async function listFuenteEstadoCuenta_cor(connection, ppns, seccionD = false) {
        f.fondo_garantia,
        f.porcentaje_fondo_garantia,
        ${seccionD ? "f.deuda, DATE_FORMAT(f.fecha_promesa_pago, '%Y-%m-%d') AS fecha_promesa_pago, f.fondo_garantia_general, f.porcentaje_fondo_garantia_general, f.fondo_garantia_individual," : ''}
+       ${integral ? "f.edo_cuenta_cerrado, f.edo_cuenta_cerrado_en, f.edo_cuenta_cerrado_por," : ""}
        f.iva_general_pct,
        f.condicion,
        f.moneda,
@@ -617,7 +630,7 @@ async function listPartidasEstadoCuenta_cor(connection, ppns, options = {}) {
   return rows;
 }
 
-function facturaSelectSql_cor() {
+function facturaSelectSql_cor(integral=false) {
   return `
        cf.id_factura_cor,
        cf.ppns,
@@ -633,6 +646,7 @@ function facturaSelectSql_cor() {
        cf.pagado,
        cf.estatus_factura,
        cf.estatus_factura_origen,
+       ${integral?"cf.es_provisional,":""}
        DATE_FORMAT(cf.fecha_vencimiento, '%Y-%m-%d') AS fecha_vencimiento,
        cf.estatus_cobranza,
        cf.origen_registro,
@@ -649,14 +663,14 @@ function facturaSelectSql_cor() {
   `;
 }
 
-async function listFacturasEstadoCuenta_cor(connection, ppns) {
+async function listFacturasEstadoCuenta_cor(connection, ppns, integral=false) {
   const keys = Array.isArray(ppns) ? ppns : [ppns];
   if (!keys.length) return [];
   const match = Array.isArray(ppns)
     ? `${normalizedKeySql_cor('cf.ppns')} IN (${keys.map(() => normalizedKeySql_cor('?')).join(', ')})`
     : `${normalizedKeySql_cor('cf.ppns')} = ${normalizedKeySql_cor('?')}`;
   const [rows] = await connection.query(
-    `SELECT${facturaSelectSql_cor()}
+    `SELECT${facturaSelectSql_cor(integral)}
        FROM ${TABLES_COR.facturas} cf
        LEFT JOIN ${TABLES_COR.fuente} f
          ON cf.tipo_concepto = 'HITO'
@@ -675,9 +689,9 @@ async function listFacturasEstadoCuenta_cor(connection, ppns) {
   return rows;
 }
 
-async function getFacturaEstadoCuentaById_cor(connection, ppns, idFacturaCor) {
+async function getFacturaEstadoCuentaById_cor(connection, ppns, idFacturaCor, integral=false) {
   const [rows] = await connection.query(
-    `SELECT${facturaSelectSql_cor()}
+    `SELECT${facturaSelectSql_cor(integral)}
        FROM ${TABLES_COR.facturas} cf
        LEFT JOIN ${TABLES_COR.fuente} f
          ON cf.tipo_concepto = 'HITO'
@@ -810,7 +824,10 @@ async function getHitoFacturable_cor(connection, ppns, idFuenteCor) {
   return rows[0] || null;
 }
 
-async function listAditivasEstadoCuenta_cor(connection, ppns) {
+async function listAditivasEstadoCuenta_cor(connection, ppns, integral=false) {
+  const keys=Array.isArray(ppns)?ppns:[ppns];
+  if(!keys.length)return [];
+  const match=Array.isArray(ppns)?`${normalizedKeySql_cor('a.pp_ns')} IN (${keys.map(()=>normalizedKeySql_cor('?')).join(', ')})`:`${normalizedKeySql_cor('a.pp_ns')} = ${normalizedKeySql_cor('?')}`;
   const [rows] = await connection.query(
     `SELECT
        a.id_aditiva_cor,
@@ -821,6 +838,8 @@ async function listAditivasEstadoCuenta_cor(connection, ppns) {
        a.equipo,
        a.descripcion,
        a.estatus_trabajos,
+       a.estatus_cobranza,
+       ${integral?"a.fondo_garantia,a.porcentaje_fondo_garantia,a.deuda,DATE_FORMAT(a.fecha_promesa_pago, '%Y-%m-%d') AS fecha_promesa_pago,a.pagado_sin_iva,":""}
        a.moneda,
        a.monto_subtotal,
        a.monto_iva,
@@ -830,9 +849,9 @@ async function listAditivasEstadoCuenta_cor(connection, ppns) {
      FROM ${TABLES_COR.aditivas} a
     WHERE a.activo = 1
       AND ${usablePpnsSql_cor('a.pp_ns')}
-      AND ${normalizedKeySql_cor('a.pp_ns')} = ${normalizedKeySql_cor('?')}
+      AND ${match}
     ORDER BY a.id_aditiva_cor ASC`,
-    [ppns]
+    keys
   );
   return rows;
 }
@@ -1049,7 +1068,7 @@ function buildAditivasWhere_cor(filters = {}, visibleUserIds = null) {
   };
 }
 
-function aditivaSelectSql_cor() {
+function aditivaSelectSql_cor(integral=false) {
   return `
        a.id_aditiva_cor,
        a.anio_cot,
@@ -1083,6 +1102,7 @@ function aditivaSelectSql_cor() {
        a.semana_pago,
        a.moneda,
        a.gasto_ejercido,
+       ${integral?"a.fondo_garantia,a.porcentaje_fondo_garantia,a.deuda,DATE_FORMAT(a.fecha_promesa_pago, '%Y-%m-%d') AS fecha_promesa_pago,EXISTS (SELECT 1 FROM cobranza_fuente_cor fc WHERE fc.activo=1 AND fc.edo_cuenta_cerrado=1 AND UPPER(TRIM(fc.id_proyecto_origen))=UPPER(TRIM(a.pp_ns))) AS edo_cuenta_cerrado,":""}
        EXISTS (
          SELECT 1
            FROM ${TABLES_COR.fuente} f_link
@@ -1110,10 +1130,10 @@ function aditivaSelectSql_cor() {
        ) AS fuente_anio`;
 }
 
-async function listAditivas_cor(connection, filters = {}, visibleUserIds = null) {
+async function listAditivas_cor(connection, filters = {}, visibleUserIds = null, integral=false) {
   const where = buildAditivasWhere_cor(filters, visibleUserIds);
   const [rows] = await connection.query(
-    `SELECT${aditivaSelectSql_cor()}
+    `SELECT${aditivaSelectSql_cor(integral)}
        FROM ${TABLES_COR.aditivas} a
       WHERE ${where.sql}
       ORDER BY
@@ -1125,11 +1145,11 @@ async function listAditivas_cor(connection, filters = {}, visibleUserIds = null)
   return rows;
 }
 
-async function getAditiva_cor(connection, idAditivaCor, visibleUserIds = null) {
+async function getAditiva_cor(connection, idAditivaCor, visibleUserIds = null, integral=false) {
   const scope = buildAditivaScope_cor('a', visibleUserIds);
   const params = [idAditivaCor, ...scope.params];
   const [rows] = await connection.query(
-    `SELECT${aditivaSelectSql_cor()}
+    `SELECT${aditivaSelectSql_cor(integral)}
        FROM ${TABLES_COR.aditivas} a
       WHERE a.id_aditiva_cor = ?
         AND a.activo = 1
@@ -1146,6 +1166,7 @@ module.exports = {
   pagosManualesSchemaReady_cor,
   seccionDSchemaReady_cor,
   estadoCuentaSchemaModes_cor,
+  estadoCuentaIntegralReady_cor,
   insertRecord_cor,
   updateAditiva_cor,
   canAccessPpns_cor,

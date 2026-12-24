@@ -3,6 +3,8 @@
 const repository = require('./cobranza-cor.repository');
 const pagosRepository = require('./cobranza-cor-pagos.repository');
 const deudaDomain = require('./cobranza-cor-deuda.domain');
+const integralDomain=require('./cobranza-cor-integral.domain');
+const integralService=require('./cobranza-cor-integral.service');
 async function seccionDMode_cor(connection) {
   return typeof repository.seccionDSchemaReady_cor === 'function' && await repository.seccionDSchemaReady_cor(connection);
 }
@@ -15,7 +17,10 @@ async function manualMode_cor(connection) {
 }
 
 async function estadoCuentaModes_cor(connection) {
-  if(typeof repository.estadoCuentaSchemaModes_cor==='function')return repository.estadoCuentaSchemaModes_cor(connection);
+  if(typeof repository.estadoCuentaSchemaModes_cor==='function'){
+    const modes=await repository.estadoCuentaSchemaModes_cor(connection);
+    return {...modes,integral:modes.manual&&modes.seccionD&&typeof repository.estadoCuentaIntegralReady_cor==='function'&&await repository.estadoCuentaIntegralReady_cor(connection)};
+  }
   // Compatibilidad con repositorios anteriores y adaptadores de prueba.
   return {manual:await manualMode_cor(connection),seccionD:await seccionDMode_cor(connection)};
 }
@@ -348,6 +353,7 @@ async function loadTable_cor(payload, config) {
   const connection = await repository.getConnection_cor();
 
   try {
+    const integral=config.kind==='aditivas'&&await integralService.ready(connection,repository);
     for (const batch of splitBatches_cor(normalized.valid)) {
       await connection.beginTransaction();
       try {
@@ -356,6 +362,10 @@ async function loadTable_cor(payload, config) {
           const savepoint = `cob_cor_${config.kind}_${position}`;
           try {
             await connection.query(`SAVEPOINT ${savepoint}`);
+            if(integral&&item.record.pp_ns){
+              const locked=await repository.lockFuenteEstadoCuentaPpns_cor(connection,item.record.pp_ns);
+              if(locked.length)throw httpError(409,'Aditivas de Estado de Cuenta integral: use el formulario manual.');
+            }
             await repository.insertRecord_cor(connection, config.tableName, { ...item.record });
             inserted += 1;
             await connection.query(`RELEASE SAVEPOINT ${savepoint}`);
@@ -1700,7 +1710,8 @@ function normalizeFacturaMutation_cor(payload) {
   const tipo = canonicalText_cor(payload.tipo_concepto);
   if (!['HITO', 'ADITIVA'].includes(tipo)) throw badRequest('Selecciona si la Factura corresponde a un Hito o una Aditiva.');
   const idConcepto = positiveId_cor(payload.id_concepto ?? (tipo === 'HITO' ? payload.id_fuente_cor : payload.id_aditiva_cor), 'id_concepto');
-  const factura = requiredText_cor(payload.factura, 'Factura', 150);
+  const provisional=payload.es_provisional===true;
+  const factura = provisional&&!cleanText_cor(payload.factura)?'PROVISIONAL-'+require('node:crypto').randomUUID():requiredText_cor(payload.factura, 'Factura', 150);
   const fechaFactura = date_cor(payload.fecha_factura, 'Fecha factura');
   const fechaVencimiento = date_cor(payload.fecha_vencimiento, 'Fecha vencimiento');
   const subtotal = decimal_cor(payload.subtotal, 'Subtotal factura');
@@ -1721,6 +1732,7 @@ function normalizeFacturaMutation_cor(payload) {
     tipo_concepto: tipo,
     id_concepto: idConcepto,
     factura,
+    es_provisional:provisional,
     fecha_factura: fechaFactura,
     subtotal,
     iva,
@@ -1730,15 +1742,19 @@ function normalizeFacturaMutation_cor(payload) {
   };
 }
 
-function consolidarHitosEstadoCuenta_cor({ sourceRows, facturaRows, pagoRows, relacionPagoRows, movimientos, manual, manualIntegration, seccionD = false, fechaCorte }) {
+function consolidarHitosEstadoCuenta_cor({ sourceRows, facturaRows, pagoRows, relacionPagoRows, movimientos, manual, manualIntegration, seccionD = false, integral=false, aditivaRows=[], fechaCorte }) {
   // Incluir los contramovimientos negativos en el neto. Las referencias de
   // fechas (solo movimientos vigentes) son un conjunto separado del calculo.
-  const paymentMaps = buildPaymentMaps_cor(facturaRows, manual ? movimientos : relacionPagoRows, manual);
-  const facturas = paymentMaps.facturaGroups.map(group => {
+  const snap=integral?integralDomain.snapshot({hitos:sourceRows,aditivas:aditivaRows,facturas:facturaRows,movimientos,fecha:fechaCorte}):null;
+  // El desglose contractual recibe cobertura, nunca el efectivo excedente.
+  const ledger=snap?movimientos.filter(m=>snap.asignaciones.get(String(m.id_rel_pago))>0).map(m=>({...m,importe_aplicado:integralDomain.money(snap.asignaciones.get(String(m.id_rel_pago)))})):movimientos;
+  const usableInvoices=snap?facturaRows.filter(f=>deudaDomain.current(f)):facturaRows;
+  const paymentMaps = buildPaymentMaps_cor(usableInvoices, manual ? ledger : relacionPagoRows, manual);
+  const facturas = snap?facturaRows.map(row=>({...serializeFacturaEstadoCuenta_cor(row),...integralDomain.invoiceFields(snap.invoices.get(String(row.id_factura_cor)))})):paymentMaps.facturaGroups.map(group => {
     const serialized = serializeFacturaGroup_cor(group);
     return manual ? manualIntegration.invoiceFields_cor(serialized, group.row) : serialized;
   });
-  const refs = manual ? manualIntegration.dateReferences_cor(movimientos) : { payments: pagoRows, relations: relacionPagoRows };
+  const refs = manual ? manualIntegration.dateReferences_cor(ledger) : { payments: pagoRows, relations: relacionPagoRows };
   // En modo manual no recuperar fechas antiguas de Fuente tras una reversion.
   const paymentSourceRows = manual ? sourceRows.map(item => ({ ...item, fecha_pago: null })) : sourceRows;
   const paymentDetailsByHito = buildPaymentDetailsByHito_cor(
@@ -1761,9 +1777,47 @@ function consolidarHitosEstadoCuenta_cor({ sourceRows, facturaRows, pagoRows, re
   );
   const physicalRows = attachFacturaRefsToHitos_cor(serializedRows, facturas);
   const detailRows = rollupPartialHitos_cor(physicalRows, paymentDetailsByHito);
-  if(seccionD) deudaDomain.decorate(detailRows,sourceRows,facturaRows,fechaCorte||require('./cobranza-cor-dashboard.domain').today_cor());
+  if(snap){
+    const groups=new Map(),cut=fechaCorte||require('./cobranza-cor-dashboard.domain').today_cor();
+    for(const r of detailRows){
+      const k=snap.hitoKey.get(String(r.id_hito_principal??r.id_fuente_cor));
+      if(!groups.has(k))groups.set(k,[]);
+      groups.get(k).push(r);
+    }
+    for(const [k,group] of groups){
+      const c=snap.conceptos.get(k);
+      if(!c)continue;
+      const cfg=deudaDomain.fund(c.row,deudaDomain.general(sourceRows));
+      const enabled=deudaDomain.yes(c.row.deuda);
+      const first=group[0],last=group[group.length-1];
+      let cumulative=0;
+      group.forEach(r=>{
+        const paid=integralDomain.cents(r.pago_contabilizado)||0;
+        cumulative+=paid;
+        const saldo=c.cobrable==null?null:Math.max(0,c.cobrable-cumulative);
+        const pending=r===last?c.saldo:0;
+        const ages=c.vencimientos;
+        const dated=ages.filter(a=>a.fecha).map(a=>a.fecha).sort();
+        const due=dated[0]||null;
+        const days=due?Math.round((Date.parse(cut)-Date.parse(due))/86400000):null;
+        Object.assign(r,{seccion_d:true,deuda:enabled,fondo_garantia:cfg.activo,porcentaje_fondo_garantia:cfg.porcentaje,
+          fondo_garantia_importe:r===first?integralDomain.money(c.fondo):0,
+          fondo_garantia_pendiente:r===first?integralDomain.money(c.fondo):0,
+          subtotal_cobranza:r===first?integralDomain.money(c.cobrable):null,iva_cobranza:r===first?numberOrNull_cor(c.row.iva):null,total_cobranza:r===first?integralDomain.money(c.cobrable):null,
+          pago_cobranza:integralDomain.money(paid),saldo_por_cobrar:integralDomain.money(saldo),saldo_por_cobrar_final:r===first?integralDomain.money(c.saldo):null,
+          pendiente_cobranza:integralDomain.money(pending),adeudo_contabilizado:enabled?integralDomain.money(pending):0,
+          saldo_a_favor:r===first?integralDomain.money(c.credito):0,fecha_deuda:due,dias_deuda:days,
+          estado_deuda:!enabled||c.saldo===0?'SIN ADEUDO':c.saldo==null?'SIN IMPORTE':days===null?'SIN FECHA':days>0?'VENCIDO':'CORRIENTE'});
+      });
+      first.es_pagado=c.saldo===0;
+      first.estatus_factura=c.saldo===0?'Pagado':c.cobertura>0?'Parcial':'No pagado';
+      first.pago_consolidado_hito=integralDomain.money(c.cobertura);
+      first.saldo_final_hito=integralDomain.money(c.saldo);
+      first.vencimientos=c.vencimientos.map(v=>({...v,importe:integralDomain.money(v.importe)}));
+    }
+  }else if(seccionD) deudaDomain.decorate(detailRows,sourceRows,facturaRows,fechaCorte||require('./cobranza-cor-dashboard.domain').today_cor());
   const summary = buildEstadoCuentaSummary_cor(detailRows);
-  return { facturas, physicalRows, detailRows, summary };
+  return { facturas, physicalRows, detailRows, summary, snap };
 }
 
 async function dashboard_cor(query = {}, informationAccess) {
@@ -1783,7 +1837,7 @@ async function dashboard_cor(query = {}, informationAccess) {
   const connection = await repository.getConnection_cor();
   let readTransaction = false;
   try {
-    const {manual,seccionD}=await estadoCuentaModes_cor(connection);
+    const {manual,seccionD,integral}=await estadoCuentaModes_cor(connection);
     const manualIntegration = manual ? require('./cobranza-cor-pagos-manuales.integration') : null;
     await connection.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
     await connection.query('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY');
@@ -1806,27 +1860,41 @@ async function dashboard_cor(query = {}, informationAccess) {
       const batch=projects.slice(i,i+BATCH_SIZE);
       const keys=batch.map(p=>p.ppns);
       const [sourceRows,facturaRows,pagoRows,relacionPagoRows,aditivaRows]=await Promise.all([
-        repository.listFuenteEstadoCuenta_cor(connection,keys,seccionD),
-        repository.listFacturasEstadoCuenta_cor(connection,keys),
+        repository.listFuenteEstadoCuenta_cor(connection,keys,seccionD,integral),
+        repository.listFacturasEstadoCuenta_cor(connection,keys,integral),
         manual?Promise.resolve([]):pagosRepository.listPagosEstadoCuenta_cor(connection,keys),
         manual?Promise.resolve([]):pagosRepository.listRelacionesEstadoCuenta_cor(connection,keys),
-        localSnapshot?repository.listAditivasDashboard_cor(connection,keys):Promise.resolve([])
+        integral?repository.listAditivasEstadoCuenta_cor(connection,keys,true):localSnapshot?repository.listAditivasDashboard_cor(connection,keys):Promise.resolve([])
       ]);
-      const movimientos=manual?await manualIntegration.listMovements_cor(connection,keys):[];
+      const movimientos=manual?await manualIntegration.listMovements_cor(connection,keys,integral):[];
       const sourceByProject=group(sourceRows,'id_proyecto_origen');
       const facturaByProject=group(facturaRows,'ppns');
       const pagosByProject=group(pagoRows,'ppns');
       const relacionesByProject=group(relacionPagoRows,'ppns');
       const movimientosByProject=group(movimientos,'ppns');
-      if(aditivasByProject)for(const [key,rows] of group(aditivaRows,'ppns'))aditivasByProject.set(key,rows);
+      const aditivasGrouped=group(aditivaRows,'ppns');
+      if(aditivasByProject&&!integral)for(const [key,rows] of aditivasGrouped)aditivasByProject.set(key,rows);
       for(const project of batch){
         const k=ds.key_cor(project.ppns);
         const detail=consolidarHitosEstadoCuenta_cor({
           sourceRows:sourceByProject.get(k)||[],facturaRows:facturaByProject.get(k)||[],
           pagoRows:pagosByProject.get(k)||[],relacionPagoRows:relacionesByProject.get(k)||[],
-          movimientos:movimientosByProject.get(k)||[],manual,manualIntegration,seccionD,fechaCorte
+          movimientos:movimientosByProject.get(k)||[],manual,manualIntegration,seccionD,integral,aditivaRows:aditivasGrouped.get(k)||[],fechaCorte
         });
-        rowsByProject.set(k,detail.detailRows);
+        if(detail.snap){
+          const aging=[],aditivas=[];
+          for(const c of detail.snap.conceptos.values()){
+            if(c.tipo==='ADITIVA'){
+              aditivas.push({moneda:c.moneda,registros:1,monto_total:integralDomain.money(c.cobrable),monto_pagado:integralDomain.money(c.cobertura),pendiente_pago:integralDomain.money(c.saldo),sin_total:c.cobrable==null?1:0,sin_pagado:0,sin_pendiente:c.saldo==null?1:0});
+            }
+            if(!deudaDomain.yes(c.row.deuda))continue;
+            const base={seccion_d:true,moneda:c.moneda,condicion:c.tipo==='HITO'?c.row.condicion:'Aditiva '+(c.row.no_cot||c.id)};
+            if(c.saldo==null)aging.push({...base,adeudo_contabilizado:null});
+            else for(const v of c.vencimientos)aging.push({...base,adeudo_contabilizado:integralDomain.money(v.importe),fecha_deuda:v.fecha});
+          }
+          rowsByProject.set(k,aging);
+          if(aditivasByProject)aditivasByProject.set(k,aditivas);
+        }else rowsByProject.set(k,detail.detailRows);
       }
     }
     const result=localSnapshot
@@ -1877,7 +1945,7 @@ async function detalleEstadoCuenta_cor(ppnsValue, informationAccess) {
   const connection = await repository.getConnection_cor();
   let readTransaction = false;
   try {
-    const {manual,seccionD}=await estadoCuentaModes_cor(connection);
+    const {manual,seccionD,integral}=await estadoCuentaModes_cor(connection);
     const manualIntegration = manual ? require('./cobranza-cor-pagos-manuales.integration') : null;
     if (manual) {
       await connection.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
@@ -1888,21 +1956,23 @@ async function detalleEstadoCuenta_cor(ppnsValue, informationAccess) {
     if (!row) throw httpError(404, 'PPNS no encontrado o fuera del alcance autorizado.');
     const project = serializeEstadoCuentaMain_cor(row);
     const [sourceRows, facturaRows, aditivaRows, pagoRows, relacionPagoRows] = await Promise.all([
-      repository.listFuenteEstadoCuenta_cor(connection, ppns, seccionD),
-      repository.listFacturasEstadoCuenta_cor(connection, ppns),
-      repository.listAditivasEstadoCuenta_cor(connection, project.ppns),
+      repository.listFuenteEstadoCuenta_cor(connection, ppns, seccionD, integral),
+      repository.listFacturasEstadoCuenta_cor(connection, ppns, integral),
+      repository.listAditivasEstadoCuenta_cor(connection, project.ppns, integral),
       manual ? Promise.resolve([]) : pagosRepository.listPagosEstadoCuenta_cor(connection, project.ppns),
       manual ? Promise.resolve([]) : pagosRepository.listRelacionesEstadoCuenta_cor(connection, project.ppns)
     ]);
-    const movimientos = manual ? await manualIntegration.listMovements_cor(connection, project.ppns) : [];
-    const { facturas, physicalRows, detailRows, summary } = consolidarHitosEstadoCuenta_cor({
-      sourceRows, facturaRows, pagoRows, relacionPagoRows, movimientos, manual, manualIntegration, seccionD
+    const movimientos = manual ? await manualIntegration.listMovements_cor(connection, project.ppns, integral) : [];
+    const { facturas, physicalRows, detailRows, summary, snap } = consolidarHitosEstadoCuenta_cor({
+      sourceRows, facturaRows, pagoRows, relacionPagoRows, movimientos, manual, manualIntegration, seccionD, integral, aditivaRows
     });
-    const puedeEditar = manual && await manualIntegration.canEdit_cor({ actor: informationAccess?.actor_user_id, informationAccess, connection });
+    const cerrado=integral&&sourceRows.some(h=>Number(h.edo_cuenta_cerrado)===1);
+    const puedeEditar = !cerrado&&manual && await manualIntegration.canEdit_cor({ actor: informationAccess?.actor_user_id, informationAccess, connection });
     if (readTransaction) { await connection.commit(); readTransaction = false; }
     return {
       ok: true,
       seccion_d: seccionD,
+      integral:{habilitado:!!snap,cerrado:!!cerrado,motivos_cierre:snap?integralDomain.closingReasons(snap,movimientos):[],creditos:snap?[...snap.creditos.values()].filter(v=>v.disponible>0).map(v=>({id_rel_pago:v.row.id_rel_pago,id_factura_cor:v.invoice.row.id_factura_cor,moneda:v.invoice.concept.moneda,factura:v.invoice.row.factura,disponible:integralDomain.money(v.disponible)})):[]},
       pagos_manuales: { habilitado: true, estructura_lista: manual, puede_editar: puedeEditar, movimientos },
       source: 'aiven',
       domain: 'CORELLIAN',
@@ -1912,7 +1982,11 @@ async function detalleEstadoCuenta_cor(ppnsValue, informationAccess) {
       resumen: summary,
       calidad: buildEstadoCuentaQuality_cor(detailRows),
       estado_cuenta: detailRows,
-      aditivas: aditivaRows.map(serializeAditivaEstadoCuenta_cor),
+      aditivas: aditivaRows.map(row=>{
+        const a=serializeAditivaEstadoCuenta_cor(row);
+        const c=snap?.conceptos.get(integralDomain.conceptKey('ADITIVA',row.id_aditiva_cor));
+        return c?{...a,id_aditiva_cor:row.id_aditiva_cor,monto_total:integralDomain.money(c.cobrable),monto_pagado:integralDomain.money(c.cobertura),pendiente_pago:integralDomain.money(c.saldo),saldo_a_favor:integralDomain.money(c.credito),fondo_garantia:deudaDomain.yes(row.fondo_garantia),porcentaje_fondo_garantia:Number(row.porcentaje_fondo_garantia||0),fondo_garantia_importe:integralDomain.money(c.fondo),fondo_garantia_pendiente:integralDomain.money(c.fondo),deuda:deudaDomain.yes(row.deuda),conciliacion:c.errores}:a;
+      }),
       facturas,
       pagos: pagoRows.map((item) => serializePagoEstadoCuenta_cor(item, relacionPagoRows)),
       relaciones_pagos: relacionPagoRows.map((item) => ({
@@ -1922,8 +1996,8 @@ async function detalleEstadoCuenta_cor(ppnsValue, informationAccess) {
       })),
       facturacion_catalogo: {
         // Solo conceptos reales: un renglon derivado nunca es facturable por si mismo.
-        hitos: physicalRows.map(serializeFacturaHitoCatalogo_cor),
-        aditivas: aditivaRows.map(serializeFacturaAditivaCatalogo_cor)
+        hitos: physicalRows.map(row=>{const a=serializeFacturaHitoCatalogo_cor(row);const c=snap?.conceptos.get(snap.hitoKey.get(String(row.id_fuente_cor)));return snap?{...a,puede_facturar:!!c&&c.saldo>0&&!c.errores.length,saldo_por_cobrar:integralDomain.money(c?.saldo)}:a;}),
+        aditivas: aditivaRows.map(row=>{const a=serializeFacturaAditivaCatalogo_cor(row);const c=snap?.conceptos.get(integralDomain.conceptKey('ADITIVA',row.id_aditiva_cor));return snap?{...a,puede_facturar:!!c&&c.saldo>0&&!c.errores.length,saldo_por_cobrar:integralDomain.money(c?.saldo)}:a;})
       }
     };
   } finally {
@@ -2057,21 +2131,23 @@ async function formularioEstadoCuenta_cor(ppnsValue, informationAccess) {
     const row = await repository.getEstadoCuentaByPpns_cor(connection, ppns, visibleUserIds);
     if (!row) throw httpError(404, 'PPNS no encontrado o fuera del alcance autorizado.');
 
-    const {manual,seccionD}=await estadoCuentaModes_cor(connection);
+    const {manual,seccionD,integral}=await estadoCuentaModes_cor(connection);
     const [sourceRows, equipmentRows, logOpsRows, relationRows, partidaRows, facturaRows, relacionPagoRows] = await Promise.all([
-      repository.listFuenteEstadoCuenta_cor(connection, ppns, seccionD),
+      repository.listFuenteEstadoCuenta_cor(connection, ppns, seccionD, integral),
       repository.listCrearEstadoCuentaEquipos_cor(connection, ppns),
       repository.listCrearEstadoCuentaLogOps_cor(connection, ppns),
       repository.listEquiposEstadoCuenta_cor(connection, ppns),
       repository.listPartidasEstadoCuenta_cor(connection, ppns),
-      repository.listFacturasEstadoCuenta_cor(connection, ppns),
-      manual ? require('./cobranza-cor-pagos-manuales.integration').listMovements_cor(connection, ppns) : pagosRepository.listRelacionesEstadoCuenta_cor(connection, ppns)
+      repository.listFacturasEstadoCuenta_cor(connection, ppns, integral),
+      manual ? require('./cobranza-cor-pagos-manuales.integration').listMovements_cor(connection, ppns,integral) : pagosRepository.listRelacionesEstadoCuenta_cor(connection, ppns)
     ]);
     if (!sourceRows.length) throw httpError(404, 'El PPNS no tiene un Estado de Cuenta activo para editar.');
+    if(integral&&sourceRows.some(h=>Number(h.edo_cuenta_cerrado)===1))throw httpError(409,'Estado de Cuenta cerrado; solo consulta.');
 
     const project = serializeEstadoCuentaMain_cor(row);
     const ivaGeneral = resolveIvaGeneralFromRows_cor(sourceRows);
     const paymentMaps = buildPaymentMaps_cor(facturaRows, relacionPagoRows, manual);
+    const lockedHitos=deudaDomain.lockedHitoIds(sourceRows,facturaRows);
     const formRows=attachFacturaRefsToHitos_cor(sourceRows.map((item) => {
         const id = integerOrNull_cor(item.id_fuente_cor);
         return serializeFuenteEstadoCuenta_cor(
@@ -2080,7 +2156,21 @@ async function formularioEstadoCuenta_cor(ppnsValue, informationAccess) {
           paymentMaps.hitosHistoricosSinRelacion.has(id)
         );
       }), paymentMaps.facturaGroups.map((group) => group.row));
-    if(seccionD){
+    for(const item of formRows)item.bloqueado_por_factura=lockedHitos.has(String(item.id_fuente_cor));
+    if(integral){
+      const aditivas=await repository.listAditivasEstadoCuenta_cor(connection,ppns,true);
+      const snap=integralDomain.snapshot({hitos:sourceRows,facturas:facturaRows,aditivas,movimientos:relacionPagoRows});
+      const g=deudaDomain.general(sourceRows);
+      for(const item of formRows){
+        const c=snap.conceptos.get(snap.hitoKey.get(String(item.id_fuente_cor)));
+        if(!c)continue;
+        const cfg=deudaDomain.fund(c.row,g);
+        Object.assign(item,{deuda:deudaDomain.yes(c.row.deuda),fecha_promesa_pago:c.row.fecha_promesa_pago,
+          tiene_factura_vigente:c.facturas.length>0,fondo_garantia:cfg.activo,porcentaje_fondo_garantia:cfg.porcentaje,
+          fondo_garantia_general:g.activo,porcentaje_fondo_garantia_general:g.porcentaje,fondo_garantia_individual:deudaDomain.individual(c.row,g),
+          id_hito_principal:String(c.id)===String(item.id_fuente_cor)?null:c.id,saldo_por_cobrar_final:integralDomain.money(c.saldo),pago_total:integralDomain.money(c.cobertura)});
+      }
+    }else if(seccionD){
       const decorated=deudaDomain.decorate(rollupPartialHitos_cor(formRows),sourceRows,facturaRows,require('./cobranza-cor-dashboard.domain').today_cor());
       const map=new Map(decorated.filter(row=>row.id_fuente_cor!=null).map(row=>[row.id_fuente_cor,row]));
       for(const item of formRows){
@@ -2529,11 +2619,20 @@ async function actualizarEstadoCuenta_cor(ppnsValue, payload, informationAccess,
     const current = await repository.getEstadoCuentaByPpns_cor(connection, ppns, visibleUserIds);
     if (!current) throw httpError(404, 'PPNS no encontrado o fuera del alcance autorizado.');
 
+    if(await integralService.ready(connection,repository))await connection.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
     await connection.beginTransaction();
     try {
       const lockedFuente = await repository.lockFuenteEstadoCuentaPpns_cor(connection, ppns);
       if (!lockedFuente.length) throw httpError(404, 'El PPNS no tiene un Estado de Cuenta activo para editar.');
       const validFuenteIds = new Set(lockedFuente.map((row) => Number(row.id_fuente_cor)).filter(Number.isInteger));
+      // El alta de facturas usa el mismo bloqueo de fuente, para que una
+      // factura no quede asociada a un hito eliminado o modificado a la vez.
+      const integral=await integralService.ready(connection,repository);
+      const stateIntegral=integral?await integralService.load(connection,repository,ppns,{lock:false}):null;
+      if(stateIntegral)await integralService.freeze(connection,stateIntegral);
+      const currentHitos=await repository.listFuenteEstadoCuenta_cor(connection,ppns);
+      const currentFacturas=await repository.listFacturasEstadoCuenta_cor(connection,ppns);
+      deudaDomain.protectHitos(currentHitos,currentFacturas,input.hitos);
 
       const lockedEquipos = await repository.lockEquiposEstadoCuentaPpns_cor(connection, ppns);
       const validEquipoIds = new Set(lockedEquipos.map((row) => Number(row.id_equipo_cor)).filter(Number.isInteger));
@@ -2544,6 +2643,15 @@ async function actualizarEstadoCuenta_cor(ppnsValue, payload, informationAccess,
       if (input.equipos.length) await validateEstadoCuentaEquipos_cor(connection, input);
 
       await configurarHitosD_cor(connection,input,true);
+      if(stateIntegral)for(const h of input.hitos){
+        if(h.eliminar||!h.seccion_d_record)continue;
+        const c=stateIntegral.snap.conceptos.get(stateIntegral.snap.hitoKey.get(String(h.id_fuente_cor)));
+        if(!c||String(c.id)!==String(h.id_fuente_cor))continue;
+        const pct=Number(h.seccion_d_record.porcentaje_fondo_garantia||0);
+        if(c.errores.length&&Math.round(c.base*pct)!==c.fondo)throw httpError(409,'Concilia los pagos antes de cambiar el fondo.');
+        const next=integralDomain.cents(h.subtotal);
+        if(c.cobertura>next-Math.round(next*pct))throw httpError(409,'El nuevo fondo dejaría cobertura aplicada por encima del cobrable; concilia primero.');
+      }
       let hitosActualizados = 0;
       let hitosCreados = 0;
       let hitosDesactivados = 0;
@@ -2677,8 +2785,19 @@ async function crearFacturaEstadoCuenta_cor(ppnsValue, payload, informationAcces
     const estado = await repository.getEstadoCuentaByPpns_cor(connection, ppns, visibleUserIds);
     if (!estado) throw httpError(404, 'PPNS no encontrado o fuera del alcance autorizado.');
 
+    if(await integralService.ready(connection,repository))await connection.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
     await connection.beginTransaction();
     try {
+      const integral=await integralService.ready(connection,repository);
+      if(input.es_provisional&&!integral)throw httpError(503,'Migración integral pendiente.');
+      if(integral){
+        const state=await integralService.load(connection,repository,ppns);
+        const c=integralService.ensureConcept(state,input.tipo_concepto,input.id_concepto);
+        if(c.saldo<=0)throw httpError(409,'Hito/aditiva cubierto; no se pueden asignar más facturas.');
+        if(!(input.subtotal>0))throw badRequest('Subtotal de factura debe ser positivo.');
+        if(state.facturas.some(f=>f.tipo_concepto===input.tipo_concepto&&Number(input.tipo_concepto==='HITO'?f.id_fuente_cor:f.id_aditiva_cor)===input.id_concepto&&businessReferenceKey_cor(f.factura)===businessReferenceKey_cor(input.factura)))throw httpError(409,'La Factura ya está relacionada con este concepto.');
+        await integralService.freeze(connection,state);
+      }else if(input.tipo_concepto==='HITO') await repository.lockFuenteEstadoCuentaPpns_cor(connection,ppns);
       const concepto = input.tipo_concepto === 'HITO'
         ? await repository.getHitoFacturable_cor(connection, ppns, input.id_concepto)
         : await repository.getAditivaFacturable_cor(connection, ppns, input.id_concepto);
@@ -2700,6 +2819,7 @@ async function crearFacturaEstadoCuenta_cor(ppnsValue, payload, informationAcces
         id_fuente_cor: input.tipo_concepto === 'HITO' ? input.id_concepto : null,
         id_aditiva_cor: input.tipo_concepto === 'ADITIVA' ? input.id_concepto : null,
         factura: input.factura,
+        ...(integral?{es_provisional:input.es_provisional?1:0}:{}),
         fecha_factura: input.fecha_factura,
         moneda,
         subtotal: input.subtotal,
@@ -2714,11 +2834,11 @@ async function crearFacturaEstadoCuenta_cor(ppnsValue, payload, informationAcces
         updated_by: actorUserId
       };
       const result = await repository.insertRecord_cor(connection, repository.TABLES_COR.facturas, record);
-      if(input.tipo_concepto==='HITO'&&await seccionDMode_cor(connection)) await activarDeudaFactura_cor(connection,ppns,input.id_concepto,new Map());
+      if(!integral&&input.tipo_concepto==='HITO'&&await seccionDMode_cor(connection)) await activarDeudaFactura_cor(connection,ppns,input.id_concepto,new Map());
       const idFacturaCor = Number(result.insertId);
       if (!Number.isInteger(idFacturaCor) || idFacturaCor <= 0) throw new Error('No fue posible obtener el identificador de la Factura creada.');
       await connection.commit();
-      const created = await repository.getFacturaEstadoCuentaById_cor(connection, ppns, idFacturaCor);
+      const created = await repository.getFacturaEstadoCuentaById_cor(connection, ppns, idFacturaCor,integral);
       if (!created) throw httpError(500, 'La Factura fue creada, pero no pudo recuperarse para confirmar el resultado.');
       return {
         ok: true,
@@ -2735,6 +2855,66 @@ async function crearFacturaEstadoCuenta_cor(ppnsValue, payload, informationAcces
   } finally {
     connection.release();
   }
+}
+
+// Edición de facturas conserva el identificador y sus movimientos. El retiro
+// de una factura con pagos requiere revertir/conciliar primero, nunca borrarlos.
+async function mutarFacturaIntegral_cor(ppnsValue,idValue,payload,informationAccess,actorValue,remove=false){
+  const ppns=requiredText_cor(ppnsValue,'ppns',100),id=positiveId_cor(idValue,'idFacturaCor'),actor=positiveId_cor(actorValue,'actorUserId');
+  const visible=resolveVisibleUserIds_cor(informationAccess),connection=await repository.getConnection_cor();
+  try{
+    if(!await integralService.ready(connection,repository))throw httpError(503,'Migración integral pendiente.');
+    if(!await repository.getEstadoCuentaByPpns_cor(connection,ppns,visible))throw httpError(404,'PPNS fuera del alcance.');
+    if(await integralService.ready(connection,repository))await connection.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+    await connection.beginTransaction();
+    try{
+      const state=await integralService.load(connection,repository,ppns);
+      const row=state.facturas.find(f=>Number(f.id_factura_cor)===id);
+      if(!row)throw httpError(404,'Factura no encontrada.');
+      const f=state.snap.invoices.get(String(id));
+      const movements=state.movimientos.filter(m=>Number(m.id_factura_cor)===id);
+      if(remove){
+        // Conservar todos los historiales, incluso las reversiones.
+        if(movements.some(m=>m.id_rel_pago_origen==null&&!movements.some(r=>String(r.id_rel_pago_origen)===String(m.id_rel_pago)&&['Cancelado','Devuelto'].includes(r.estatus_pago)&&r.fecha_pago<=require('./cobranza-cor-pagos-manuales.domain').fechaOperativa_cor()&&integralDomain.cents(r.importe_aplicado)===-integralDomain.cents(m.importe_aplicado))))throw httpError(409,'Factura con movimientos vigentes: revierte o concilia sus pagos primero.');
+        if(f?.recibido||f?.cobertura||f?.credito)throw httpError(409,'Factura con saldo aplicado: concilia primero.');
+        await connection.query('UPDATE cobranza_facturas_cor SET activo=0,updated_by=? WHERE id_factura_cor=?',[actor,id]);
+      }else{
+        const input=normalizeFacturaMutation_cor({...payload,es_provisional:Object.hasOwn(payload,'es_provisional')?payload.es_provisional:Number(row.es_provisional)===1});
+        if(!(input.subtotal>0))throw badRequest('Subtotal de factura debe ser positivo.');
+        if(!input.es_provisional&&/^PROVISIONAL-/i.test(input.factura))throw badRequest('Captura el folio definitivo para retirar la marca provisional.');
+        const type=String(row.tipo_concepto).toUpperCase(),conceptId=type==='HITO'?row.id_fuente_cor:row.id_aditiva_cor;
+        if(type!==input.tipo_concepto||Number(conceptId)!==input.id_concepto)throw httpError(409,'No se puede cambiar el concepto de una factura existente.');
+        if(integralDomain.cents(input.subtotal)<(f?.cobertura||0))throw httpError(409,'El subtotal no puede ser menor que la cobertura aplicada.');
+        const folioKey=v=>businessReferenceKey_cor(v);
+        if(state.facturas.some(other=>Number(other.id_factura_cor)!==id&&other.tipo_concepto===row.tipo_concepto&&Number(type==='HITO'?other.id_fuente_cor:other.id_aditiva_cor)===Number(conceptId)&&folioKey(other.factura)===folioKey(input.factura)))throw httpError(409,'Folio ya relacionado con el concepto.');
+        await integralService.freeze(connection,state);
+        await connection.query('UPDATE cobranza_facturas_cor SET factura=?,fecha_factura=?,subtotal=?,iva=?,total=?,fecha_vencimiento=?,es_provisional=?,updated_by=? WHERE id_factura_cor=?',
+          [input.factura,input.fecha_factura,input.subtotal,input.iva,input.total,input.fecha_vencimiento,input.es_provisional?1:0,actor,id]);
+      }
+      await connection.commit();
+      return {ok:true,id_factura_cor:id};
+    }catch(error){await connection.rollback();throw error;}
+  }finally{connection.release();}
+}
+
+async function cerrarEstadoCuenta_cor(ppnsValue,informationAccess,actorValue){
+  const ppns=requiredText_cor(ppnsValue,'ppns',100),actor=positiveId_cor(actorValue,'actorUserId');
+  const visible=resolveVisibleUserIds_cor(informationAccess),connection=await repository.getConnection_cor();
+  try{
+    if(!await integralService.ready(connection,repository))throw httpError(503,'Migración integral pendiente.');
+    if(!await repository.getEstadoCuentaByPpns_cor(connection,ppns,visible))throw httpError(404,'PPNS fuera del alcance.');
+    if(await integralService.ready(connection,repository))await connection.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+    await connection.beginTransaction();
+    try{
+      const state=await integralService.load(connection,repository,ppns);
+      const reasons=integralDomain.closingReasons(state.snap,state.movimientos);
+      if(reasons.length)throw httpError(409,'No puede cerrar: '+reasons.join(' '));
+      await integralService.freeze(connection,state);
+      await connection.query('UPDATE cobranza_fuente_cor SET edo_cuenta_cerrado=1,edo_cuenta_cerrado_en=UTC_TIMESTAMP(),edo_cuenta_cerrado_por=? WHERE activo=1 AND UPPER(TRIM(id_proyecto_origen))=UPPER(TRIM(?))',[actor,ppns]);
+      await connection.commit();
+      return {ok:true,cerrado:true,ppns};
+    }catch(error){await connection.rollback();throw error;}
+  }finally{connection.release();}
 }
 
 function importeAplicadoCentavos_cor(value) {
@@ -2911,6 +3091,8 @@ function serializeAditiva_cor(row) {
     moneda: cleanText_cor(row?.moneda)?.toUpperCase() || null,
     gasto_ejercido: cleanText_cor(row?.gasto_ejercido),
     vinculo_ppns: linked,
+    ...(Object.hasOwn(row||{},'fondo_garantia')?{integral:true,fondo_garantia:deudaDomain.yes(row.fondo_garantia),porcentaje_fondo_garantia:numberOrNull_cor(row.porcentaje_fondo_garantia),deuda:deudaDomain.yes(row.deuda),fecha_promesa_pago:cleanText_cor(row.fecha_promesa_pago),edo_cuenta_cerrado:deudaDomain.yes(row.edo_cuenta_cerrado)}:{}),
+    saldo_a_favor:numberOrNull_cor(row?.saldo_a_favor),conciliacion_pendiente:row?.conciliacion_pendiente===true,
     ppns_referencia: reference
   };
 }
@@ -3002,13 +3184,44 @@ function buildAditivasCatalogs_cor(rows) {
   };
 }
 
+async function decorarAditivasIntegrales_cor(connection,rows){
+  const key=v=>String(v??'').trim().toUpperCase();
+  const buckets=new Map(), result=new Map();
+  for(const row of rows)if(row.fuente_ppns_existe){
+    const k=key(row.pp_ns);if(!buckets.has(k))buckets.set(k,[]);buckets.get(k).push(row);
+  }
+  const keys=[...buckets.keys()];
+  const mi=require('./cobranza-cor-pagos-manuales.integration');
+  const group=(rows,k)=>{const out=new Map();for(const r of rows){const id=key(r[k]);if(!out.has(id))out.set(id,[]);out.get(id).push(r);}return out;};
+  for(let i=0;i<keys.length;i+=BATCH_SIZE){
+    const batch=keys.slice(i,i+BATCH_SIZE);
+    const [h,f,a,m]=await Promise.all([repository.listFuenteEstadoCuenta_cor(connection,batch,true,true),repository.listFacturasEstadoCuenta_cor(connection,batch,true),repository.listAditivasEstadoCuenta_cor(connection,batch,true),mi.listMovements_cor(connection,batch,true)]);
+    const hmap=group(h,'id_proyecto_origen'),fmap=group(f,'ppns'),amap=group(a,'ppns'),mmap=group(m,'ppns');
+    for(const ppns of batch){
+      const snap=integralDomain.snapshot({hitos:hmap.get(ppns)||[],facturas:fmap.get(ppns)||[],aditivas:amap.get(ppns)||[],movimientos:mmap.get(ppns)||[]});
+      for(const row of buckets.get(ppns)){
+        const c=snap.conceptos.get(integralDomain.conceptKey('ADITIVA',row.id_aditiva_cor));
+        if(!c)continue;
+        result.set(String(row.id_aditiva_cor),c.errores.length?{...row,conciliacion_pendiente:true}:{...row,monto_pagado:integralDomain.money(c.recibido),pagado_sin_iva:integralDomain.money(c.cobertura),pendiente_pago:integralDomain.money(c.saldo),saldo_a_favor:integralDomain.money(c.credito),conciliacion_pendiente:false});
+      }
+    }
+  }
+  return rows.map(r=>result.get(String(r.id_aditiva_cor))||r);
+}
+
 async function listarAditivas_cor(query = {}, informationAccess) {
   const filters = normalizeAditivasFilters_cor(query);
   const visibleUserIds = resolveVisibleUserIds_cor(informationAccess);
   const connection = await repository.getConnection_cor();
   try {
-    const filteredRows = await repository.listAditivas_cor(connection, filters, visibleUserIds);
-    const catalogRows = await repository.listAditivas_cor(connection, {}, visibleUserIds);
+    const integral=await integralService.ready(connection,repository);
+    const queryFilters=integral?{...filters,soloPendientes:false}:filters;
+    let filteredRows = await repository.listAditivas_cor(connection, queryFilters, visibleUserIds,integral);
+    const catalogRows = await repository.listAditivas_cor(connection, {}, visibleUserIds,integral);
+    if(integral){
+      filteredRows=await decorarAditivasIntegrales_cor(connection,filteredRows);
+      if(filters.soloPendientes)filteredRows=filteredRows.filter(r=>Number(r.pendiente_pago)>0||r.conciliacion_pendiente);
+    }
     const total = filteredRows.length;
     const totalPages = Math.max(1, Math.ceil(total / filters.pageSize));
     const page = Math.min(filters.page, totalPages);
@@ -3018,6 +3231,7 @@ async function listarAditivas_cor(query = {}, informationAccess) {
       source: 'aiven',
       domain: 'CORELLIAN',
       route: ROUTES_COR.aditivas,
+      integral,
       scope_aplicado: visibleUserIds === null ? 'DOMINIO_COMPLETO' : 'USUARIOS_VISIBLES',
       filtros: {
         q: filters.buscar, anio: filters.anio, departamento: filters.departamento, categoria: filters.categoria,
@@ -3040,9 +3254,11 @@ async function detalleAditiva_cor(idAditivaCorValue, informationAccess) {
   const visibleUserIds = resolveVisibleUserIds_cor(informationAccess);
   const connection = await repository.getConnection_cor();
   try {
-    const row = await repository.getAditiva_cor(connection, idAditivaCor, visibleUserIds);
+    const integral=await integralService.ready(connection,repository);
+    const row = await repository.getAditiva_cor(connection, idAditivaCor, visibleUserIds,integral);
     if (!row) throw httpError(404, 'Aditiva no encontrada o fuera del alcance autorizado.');
-    return { ok: true, source: 'aiven', domain: 'CORELLIAN', route: ROUTES_COR.aditiva_detalle, scope_aplicado: visibleUserIds === null ? 'DOMINIO_COMPLETO' : 'USUARIOS_VISIBLES', aditiva: serializeAditiva_cor(row) };
+    const result=integral?(await decorarAditivasIntegrales_cor(connection,[row]))[0]:row;
+    return { ok: true, source: 'aiven', domain: 'CORELLIAN', route: ROUTES_COR.aditiva_detalle, scope_aplicado: visibleUserIds === null ? 'DOMINIO_COMPLETO' : 'USUARIOS_VISIBLES', aditiva: serializeAditiva_cor(result) };
   } finally {
     connection.release();
   }
@@ -3064,15 +3280,59 @@ async function assertManualAditivaScope_cor(connection, record, visibleUserIds) 
   }
 }
 
+async function aditivaIntegralConfig_cor(connection,record,payload,previous,informationAccess){
+  if(!await integralService.ready(connection,repository))return;
+  const keys=[...new Set([previous?.pp_ns,record.pp_ns].filter(Boolean).map(v=>String(v).trim().toUpperCase()))].sort();
+  let state=null;
+  for(const ppns of keys){
+    const locked=await repository.lockFuenteEstadoCuentaPpns_cor(connection,ppns);
+    if(!locked.length)continue;
+    if(!await require('./cobranza-cor-pagos-manuales.integration').canEdit_cor({actor:informationAccess?.actor_user_id,informationAccess,connection}))throw httpError(403,'Edición de Estado de Cuenta no autorizada.');
+    const data=await integralService.load(connection,repository,ppns,{lock:false});
+    if(previous?.pp_ns&&canonicalText_cor(previous.pp_ns)===ppns)state=data;
+    await integralService.freeze(connection,data);
+  }
+  if(previous){
+    const [rows]=await connection.query('SELECT pp_ns FROM cobranza_aditivas_cor WHERE id_aditiva_cor=? AND activo=1 FOR UPDATE',[previous.id_aditiva_cor]);
+    if(!rows.length||canonicalText_cor(rows[0].pp_ns)!==canonicalText_cor(previous.pp_ns))throw httpError(409,'La aditiva cambió de PPNS; recarga.');
+  }
+  const old=state?.aditivas.find(a=>Number(a.id_aditiva_cor)===Number(previous?.id_aditiva_cor));
+  const c=old&&state.snap.conceptos.get(integralDomain.conceptKey('ADITIVA',old.id_aditiva_cor));
+  if(old&&state.facturas.some(f=>Number(f.id_aditiva_cor)===Number(old.id_aditiva_cor))){
+    for(const field of ['moneda','monto_subtotal','monto_iva','monto_total']){
+      if(field==='moneda'?canonicalText_cor(old[field])!==canonicalText_cor(record[field]):integralDomain.cents(old[field])!==integralDomain.cents(record[field]))throw httpError(409,'Aditiva con facturas: no se puede cambiar su estructura.');
+    }
+    if(canonicalText_cor(previous.pp_ns)!==canonicalText_cor(record.pp_ns))throw httpError(409,'Aditiva con facturas: no se puede mover de PPNS.');
+    if(c?.cobertura>0&&[record.estatus_trabajos,record.estatus_cobranza].some(v=>/^(CANCEL|ANUL)/.test(canonicalText_cor(v))))throw httpError(409,'Aditiva con cobertura: concilia los pagos antes de cancelar.');
+  }
+  const active=booleanQuery_cor(payload.fondo_garantia,'Fondo de garantía',deudaDomain.yes(old?.fondo_garantia));
+  const pct=active?(payload.porcentaje_fondo_garantia!=null?percent_cor(payload.porcentaje_fondo_garantia,'Fondo de garantía'):Number(old?.porcentaje_fondo_garantia||0)):0;
+  if(active&&(!(pct>0)||pct>.10))throw badRequest('Fondo de garantía debe estar entre 0 y 10%.');
+  const debt=deudaDomain.yes(old?.fondo_garantia)&&!active?true:booleanQuery_cor(payload.deuda,'Deuda',deudaDomain.yes(old?.deuda));
+  const date=Object.hasOwn(payload,'fecha_promesa_pago')?date_cor(payload.fecha_promesa_pago,'Fecha promesa'):old?.fecha_promesa_pago??null;
+  if(debt&&!date&&!c?.facturas.length)throw badRequest('La deuda sin factura requiere fecha de promesa.');
+  const base=integralDomain.cents(record.monto_subtotal),net=base==null?null:base-Math.round(base*pct);
+  if(c?.errores.length&&Math.round(base*pct)!==c.fondo)throw httpError(409,'Concilia los pagos antes de cambiar el fondo.');
+  if(c&&c.cobertura>net)throw httpError(409,'El nuevo fondo deja cobertura por encima del cobrable.');
+  Object.assign(record,{fondo_garantia:active?1:0,porcentaje_fondo_garantia:pct,deuda:debt?1:0,fecha_promesa_pago:date});
+  // No permitir otra fuente de pagos para una aditiva vinculada al Estado.
+  if(keys.length&&record.pp_ns&&await repository.getEstadoCuentaByPpns_cor(connection,record.pp_ns,null)){
+    if(!old&&[record.monto_pagado,record.pagado_sin_iva,previous?.monto_pagado,previous?.pagado_sin_iva].some(v=>Number(v)>0))throw badRequest('Registra el cobro en Pagos del Estado de Cuenta.');
+    if(old){record.monto_pagado=old.monto_pagado;record.pagado_sin_iva=old.pagado_sin_iva;record.pendiente_pago=old.pendiente_pago;record.fecha_pago=previous.fecha_pago;record.semana_pago=previous.semana_pago;}
+  }
+}
+
 async function crearAditiva_cor(payload, informationAccess) {
   const visibleUserIds = resolveVisibleUserIds_cor(informationAccess);
   const record = normalizeManualAditiva_cor(payload);
   const connection = await repository.getConnection_cor();
   let idAditivaCor;
   try {
+    if(await integralService.ready(connection,repository))await connection.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
     await connection.beginTransaction();
     try {
       await assertManualAditivaScope_cor(connection, record, visibleUserIds);
+      await aditivaIntegralConfig_cor(connection,record,payload,null,informationAccess);
       const result = await repository.insertRecord_cor(connection, repository.TABLES_COR.aditivas, record);
       idAditivaCor = Number(result.insertId);
       if (!Number.isInteger(idAditivaCor) || idAditivaCor <= 0) throw new Error('No fue posible obtener el identificador de la Aditiva creada.');
@@ -3097,9 +3357,11 @@ async function actualizarAditiva_cor(idAditivaCorValue, payload, informationAcce
   try {
     const existing = await repository.getAditiva_cor(connection, idAditivaCor, visibleUserIds);
     if (!existing) throw httpError(404, 'Aditiva no encontrada o fuera del alcance autorizado.');
+    if(await integralService.ready(connection,repository))await connection.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
     await connection.beginTransaction();
     try {
       await assertManualAditivaScope_cor(connection, record, visibleUserIds);
+      await aditivaIntegralConfig_cor(connection,record,payload,existing,informationAccess);
       await repository.updateAditiva_cor(connection, idAditivaCor, record);
       await connection.commit();
     } catch (error) {
@@ -3138,11 +3400,14 @@ module.exports = {
   detalleEstadoCuenta_cor,
   buildPaymentDetailsByHito_cor,
   buildFacturaGroups_cor,
+  consolidarHitosEstadoCuenta_cor,
   catalogoCrearEstadoCuenta_cor,
   formularioEstadoCuenta_cor,
   crearEstadoCuenta_cor,
   actualizarEstadoCuenta_cor,
   crearFacturaEstadoCuenta_cor,
+  mutarFacturaIntegral_cor,
+  cerrarEstadoCuenta_cor,
   guardarRelacionPagoFacturaEstadoCuenta_cor,
   quitarRelacionPagoFacturaEstadoCuenta_cor,
   listarAditivas_cor,

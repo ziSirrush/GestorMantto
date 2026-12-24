@@ -216,7 +216,7 @@
       subtotal:row&&row.subtotal!==null&&row.subtotal!==undefined?String(row.subtotal):'',
       iva:row&&row.iva!==null&&row.iva!==undefined?String(row.iva):'',
       total:row&&row.total!==null&&row.total!==undefined?String(row.total):'',
-      factura:String(row&&row.factura||''),
+      factura:String(row&&row.factura||''),bloqueado_por_factura:row?.bloqueado_por_factura===true,
       deuda:Boolean(row&&row.deuda),fecha_promesa_pago:String(row&&row.fecha_promesa_pago||''),
       fondo_individual:Boolean(row&&row.fondo_garantia_individual),fondo_activo:Boolean(row&&row.fondo_garantia),
       fondo_pct:percentDisplay_cor(row&&row.porcentaje_fondo_garantia),tiene_factura_vigente:Boolean(row&&row.tiene_factura_vigente),
@@ -828,11 +828,11 @@
     recalculateAllHitos_cor();
     body.innerHTML=state.hitos.map((row,index)=>`
       <tr data-hito-index="${index}">
-        <td>${hitoInput_cor('number','orden_hito',row.orden_hito,'min="1" step="1" placeholder="Orden"')}${row.id_fuente_cor?`<small class="ccor-ec-form-id">#${escapeHtml_cor(row.id_fuente_cor)}</small>`:''}</td>
-        <td>${hitoInput_cor('text','condicion',row.condicion,'maxlength="500" placeholder="Condición / Hito"')}</td>
-        <td>${hitoInput_cor('number','porcentaje',row.porcentaje,'min="0" max="100" step="0.01"')}</td>
+        <td>${hitoInput_cor('number','orden_hito',row.orden_hito,'min="1" step="1" placeholder="Orden"'+(row.bloqueado_por_factura?' disabled':''))}${row.id_fuente_cor?`<small class="ccor-ec-form-id">#${escapeHtml_cor(row.id_fuente_cor)}</small>`:''}</td>
+        <td>${hitoInput_cor('text','condicion',row.condicion,'maxlength="500" placeholder="Condición / Hito"'+(row.bloqueado_por_factura?' disabled':''))}</td>
+        <td>${hitoInput_cor('number','porcentaje',row.porcentaje,'min="0" max="100" step="0.01"'+(row.bloqueado_por_factura?' disabled':''))}</td>
         <td>${hitoInput_cor('number','anio_proyecto',row.anio_proyecto,'min="1900" max="2500" step="1"')}</td>
-        <td><select data-hito-field="moneda">${hitoCurrencyOptions_cor(row.moneda)}</select></td>
+        <td><select data-hito-field="moneda"${row.bloqueado_por_factura?' disabled':''}>${hitoCurrencyOptions_cor(row.moneda)}</select></td>
         <td>${hitoInput_cor('number','subtotal',row.subtotal,'step="0.01" readonly tabindex="-1"')}</td>
         <td>${hitoInput_cor('number','iva',row.iva,'step="0.01" readonly tabindex="-1"')}</td>
         <td>${hitoInput_cor('number','total',row.total,'step="0.01" readonly tabindex="-1"')}</td>
@@ -844,7 +844,7 @@
         <td>${hitoInput_cor('date','fecha_programada',row.fecha_programada,'')}</td>
         <td>${hitoInput_cor('date','fecha_notificada',row.fecha_notificada,'')}</td>
         <td class="ccor-ec-form-hito-source"><small>Base ${escapeHtml_cor(String(row.moneda||'').toUpperCase()||'—')}: ${escapeHtml_cor(formatAmount_cor(generalBaseByCurrency_cor(row.moneda)))}</small></td>
-        <td><button type="button" class="ccor-ec-form-remove" data-hito-remove title="Quitar hito">×</button></td>
+        <td><button type="button" class="ccor-ec-form-remove" data-hito-remove title="${row.bloqueado_por_factura?'Hito con facturas asociadas':'Quitar hito'}"${row.bloqueado_por_factura?' disabled':''}>×</button></td>
       </tr>`).join('');
   }
 
@@ -1237,6 +1237,7 @@
         const index=Number(tr&&tr.dataset.hitoIndex);
         if(Number.isInteger(index)&&index>=0&&state.hitos[index]){
           const current=state.hitos[index];
+          if(current.bloqueado_por_factura)return;
           if(current.id_fuente_cor) state.deletedHitos.push({id_fuente_cor:current.id_fuente_cor});
           state.hitos.splice(index,1);
           renderHitos_cor();renderTotals_cor();renderCurrencyValidation_cor();

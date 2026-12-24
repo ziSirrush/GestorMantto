@@ -68,7 +68,7 @@ function handler_cor(action) {
     } catch (error) { return jsonError_cor(error, res, next); }
   };
 }
-async function listMovements_cor(connection, ppns) {
+async function listMovements_cor(connection, ppns, integral=false) {
   const batch=Array.isArray(ppns);
   const keys=batch?ppns:[ppns];
   if(!keys.length)return [];
@@ -77,17 +77,18 @@ async function listMovements_cor(connection, ppns) {
     `SELECT ${batch?'f.ppns, ':''}r.id_rel_pago, r.id_factura_cor, r.importe_aplicado,
             DATE_FORMAT(r.fecha_pago, '%Y-%m-%d') AS fecha_pago,
             r.estatus_pago, r.moneda, r.tipo_cambio, r.importe_mxn,
-            r.id_rel_pago_origen, r.origen_registro, f.factura
+            r.id_rel_pago_origen, r.origen_registro, ${integral?"r.importe_cobertura,r.id_rel_pago_credito,":""} f.factura
        FROM cobranza_rel_pagos r
        JOIN cobranza_facturas_cor f ON f.id_factura_cor = r.id_factura_cor
-      WHERE f.activo = 1 AND ${match}
+      WHERE ${integral?'':'f.activo = 1 AND '}${match}
       ORDER BY r.fecha_pago, r.id_rel_pago`, keys
   );
   const reversed = new Set(rows.filter(r => r.id_rel_pago_origen != null).map(r => String(r.id_rel_pago_origen)));
+  const creditUsed=new Set(rows.filter(r=>r.id_rel_pago_credito!=null&&!reversed.has(String(r.id_rel_pago))).map(r=>String(r.id_rel_pago_credito)));
   return rows.map(row => ({
     ...row,
-    bloqueado: row.origen_registro !== 'MANUAL' || row.id_rel_pago_origen != null
-      || reversed.has(String(row.id_rel_pago)) || !['Parcial','Pagado'].includes(row.estatus_pago)
+    bloqueado: row.origen_registro !== 'MANUAL' || row.id_rel_pago_origen != null || row.id_rel_pago_credito != null
+      || creditUsed.has(String(row.id_rel_pago)) || reversed.has(String(row.id_rel_pago)) || !['Parcial','Pagado'].includes(row.estatus_pago)
   }));
 }
 function dateReferences_cor(movements) {

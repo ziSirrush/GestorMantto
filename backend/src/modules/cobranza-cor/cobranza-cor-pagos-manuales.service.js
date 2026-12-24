@@ -1,7 +1,7 @@
 'use strict';
 
 // Servicio de Estado de Cuenta: escrituras solo con esquema migrado y permiso efectivo.
-const { normalizarPago_cor, contramovimiento_cor, saldoFactura_cor } = require('./cobranza-cor-pagos-manuales.domain');
+const { normalizarPago_cor, contramovimiento_cor, saldoFactura_cor, fechaOperativa_cor } = require('./cobranza-cor-pagos-manuales.domain');
 
 const FLAG = 'BLT_COBRANZA_COR_PAGOS_MANUALES_V1';
 const FACT = 'cobranza_facturas_cor';
@@ -46,10 +46,19 @@ function createService_cor({ repository, authorizeMutation, enabled = () => fals
     if (!projectId || projectId.length > 100) fail('PPNS invalido.', 400);
     const connection = await repository.getConnection_cor();
     try {
+      const integral=require('./cobranza-cor-integral.service');
+      const integralReady=await integral.ready(connection,repository);
+      if(integralReady)await connection.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
       await connection.beginTransaction();
       try {
         const project = await repository.getEstadoCuentaByPpns_cor(connection, projectId, visible);
         if (!project?.ppns) fail('Estado de Cuenta no encontrado.', 404);
+        if(integralReady){
+          const result=await integral.mutate(connection,repository,project.ppns,id(facturaId),pagoId,actorId,payload,action);
+          await connection.commit();
+          return result;
+        }
+        if(['aplicarCredito','devolverCredito'].includes(action))fail('Migración integral pendiente.',503);
         // Bloquear primero las facturas del proyecto, en orden estable; el mismo orden
         // debe respetarse al integrar las futuras operaciones de factura y pago.
         const [facturas] = await connection.query(`SELECT id_factura_cor, ppns, tipo_concepto, id_fuente_cor, id_aditiva_cor, factura, moneda, total, pagado, estatus_factura, estatus_factura_origen FROM ${FACT} WHERE activo = 1 AND UPPER(TRIM(ppns)) = UPPER(TRIM(?)) ORDER BY id_factura_cor FOR UPDATE`, [project.ppns]);
@@ -67,6 +76,7 @@ function createService_cor({ repository, authorizeMutation, enabled = () => fals
           if (before.estatus_factura === 'Pagado') fail('Factura ya liquidada.');
           if (Number(factura.total) <= 0) fail('Factura sin total positivo; requiere revision del concepto.');
           const record = { ...normalizarPago_cor(payload, factura.moneda), id_factura_cor: factura.id_factura_cor, id_rel_pago_origen: null, origen_registro: 'MANUAL', created_by: actorId, updated_by: actorId };
+          if(record.fecha_pago>fechaOperativa_cor())fail('La fecha efectiva de pago no puede ser futura.',400);
           next.push(record);
           resultId = await insert(connection, record);
         } else {
@@ -75,6 +85,7 @@ function createService_cor({ repository, authorizeMutation, enabled = () => fals
           if (blocked(original) || rows.some(row => Number(row.id_rel_pago_origen) === Number(original.id_rel_pago))) fail('Pago historico o revertido; operacion bloqueada.');
           if (action === 'editar') {
             const record = normalizarPago_cor(payload, factura.moneda);
+            if(record.fecha_pago>fechaOperativa_cor())fail('La fecha efectiva de pago no puede ser futura.',400);
             next = rows.map(row => row === original ? { ...row, ...record } : row);
             await connection.query(`UPDATE ${REL} SET importe_aplicado=?, fecha_pago=?, estatus_pago=?, tipo_cambio=?, importe_mxn=?, updated_by=? WHERE id_rel_pago=? AND id_factura_cor=?`, [record.importe_aplicado, record.fecha_pago, record.estatus_pago, record.tipo_cambio, record.importe_mxn, actorId, original.id_rel_pago, factura.id_factura_cor]);
             resultId = original.id_rel_pago;
@@ -96,7 +107,7 @@ function createService_cor({ repository, authorizeMutation, enabled = () => fals
       connection.release();
     }
   }
-  return { crear: input => mutate(input, 'crear'), editar: input => mutate(input, 'editar'), revertir: input => mutate(input, 'revertir') };
+  return { crear: input => mutate(input, 'crear'), editar: input => mutate(input, 'editar'), revertir: input => mutate(input, 'revertir'), aplicarCredito: input => mutate(input, 'aplicarCredito'), devolverCredito: input => mutate(input, 'devolverCredito') };
 }
 async function insert(connection, record) {
   const [result] = await connection.query(`INSERT INTO ${REL} (id_pago_cor, ${fields.join(', ')}) VALUES (NULL, ${fields.map(() => '?').join(', ')})`, fields.map(field => record[field] ?? null));

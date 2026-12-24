@@ -132,6 +132,7 @@
   function decorateFacturas_cor(){
     const table=document.querySelector('.ccor-ec-facturas-table');
     if(!table||!state.detail) return false;
+    if(table.dataset.ccorIntegralMode==='1'){removeActions_cor(table);return true;}
     const manual=table.dataset.ccorManualMode==='1';
     if(isViewerReadonly_cor()||(manual&&table.dataset.ccorManualEditable!=='1')){
       removeActions_cor(table);

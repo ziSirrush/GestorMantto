@@ -123,6 +123,10 @@ async function crearFacturaEstadoCuenta_cor(req, res, next) {
   }
 }
 
+async function cerrarEstadoCuenta_cor(req,res,next){
+  try{return res.json(await service.cerrarEstadoCuenta_cor(req.params.ppns,req.informationAccess,req.actorUser?.id_SB));}
+  catch(error){return sendKnownError(error,res,next);}
+}
 async function cargarFacturas_cor(req, res, next) {
   try {
     return res.status(200).json(await service.cargarFacturas_cor(req.body || {}, req.integrationAuth || null));
@@ -221,6 +225,7 @@ module.exports = {
   crearEstadoCuenta_cor,
   actualizarEstadoCuenta_cor,
   crearFacturaEstadoCuenta_cor,
+  cerrarEstadoCuenta_cor,
   guardarRelacionPagoFacturaEstadoCuenta_cor,
   quitarRelacionPagoFacturaEstadoCuenta_cor,
   aditivas_cor,

@@ -503,7 +503,7 @@
       <div class="ccor-ad-page ccor-ad-detail-page">
         <div class="ccor-ad-detail-toolbar">
           <span>Consulta: <b>${escapeHtml_cor(formatDateTimeNow_cor())}</b></span>
-          <button class="ccor-ad-btn ccor-ad-btn-primary" type="button" data-ccor-ad-edit="${escapeHtml_cor(row.id_aditiva_cor)}" ${isViewerReadonly_cor()?'disabled title="El Visor de usuarios es de solo lectura"':''}>Editar Aditiva</button>
+          <button class="ccor-ad-btn ccor-ad-btn-primary" type="button" data-ccor-ad-edit="${escapeHtml_cor(row.id_aditiva_cor)}" ${isViewerReadonly_cor()||row.edo_cuenta_cerrado?'disabled title="Solo consulta"':''}>Editar Aditiva</button>
         </div>
 
         <section class="ccor-ad-detail-hero">
@@ -580,6 +580,7 @@
     try{
       const response=await apiGet_cor(API_PATH+'?page=1&page_size=1');
       if(response&&response.catalogos&&typeof response.catalogos==='object') state.catalogs=response.catalogos;
+      if(response)state.integral=response.integral===true;
       return true;
     }catch(_error){
       return false;
@@ -594,8 +595,9 @@
     const step=cfg.step?` step="${escapeHtml_cor(cfg.step)}"`:'';
     const min=cfg.min!==undefined?` min="${escapeHtml_cor(cfg.min)}"`:'';
     const max=cfg.max!==undefined?` max="${escapeHtml_cor(cfg.max)}"`:'';
+    const readonly=cfg.readonly?' readonly':'';
     const placeholder=cfg.placeholder?` placeholder="${escapeHtml_cor(cfg.placeholder)}"`:'';
-    return `<label class="ccor-ad-form-field${wide}"><span>${escapeHtml_cor(label)}</span><input name="${escapeHtml_cor(name)}" type="${escapeHtml_cor(type)}" value="${escapeHtml_cor(formRaw_cor(value))}"${list}${step}${min}${max}${placeholder}></label>`;
+    return `<label class="ccor-ad-form-field${wide}"><span>${escapeHtml_cor(label)}</span><input name="${escapeHtml_cor(name)}" type="${escapeHtml_cor(type)}" value="${escapeHtml_cor(formRaw_cor(value))}"${list}${step}${min}${max}${placeholder}${readonly}></label>`;
   }
 
   function formTextarea_cor(label,name,value){
@@ -604,8 +606,8 @@
 
   function renderForm_cor(mode,row){
     if(!state.root) return;
-    if(isViewerReadonly_cor()){
-      renderDetailError_cor('El Visor de usuarios es de solo lectura. Sal del visor para crear o editar Aditivas.');
+    if(isViewerReadonly_cor()||row?.edo_cuenta_cerrado){
+      renderDetailError_cor(row?.edo_cuenta_cerrado?'Estado de Cuenta cerrado; solo consulta.':'El Visor de usuarios es de solo lectura. Sal del visor para crear o editar Aditivas.');
       return;
     }
     const record=row||{};
@@ -683,9 +685,13 @@
               <div class="ccor-ad-form-grid">
                 ${formField_cor('Estatus Cobranza','estatus_cobranza',record.estatus_cobranza,{list:'ccor-ad-form-estatus-cobranza'})}
                 ${formField_cor('Moneda','moneda',record.moneda,{list:'ccor-ad-form-monedas'})}
-                ${formField_cor('Monto Pagado','monto_pagado',record.monto_pagado,{type:'number',step:'0.01'})}
-                ${formField_cor('Pagado sin IVA','pagado_sin_iva',record.pagado_sin_iva,{type:'number',step:'0.01'})}
-                ${formField_cor('Pendiente de Pago','pendiente_pago',record.pendiente_pago,{type:'number',step:'0.01'})}
+                ${record.integral||state.integral?`<label class="ccor-ad-form-field"><span>Fondo de garantía</span><select name="fondo_garantia"><option value="0" ${!record.fondo_garantia?'selected':''}>No</option><option value="1" ${record.fondo_garantia?'selected':''}>Sí</option></select></label>
+                ${formField_cor('Garantía % (máx. 10)','porcentaje_fondo_garantia',formPercent_cor(record.porcentaje_fondo_garantia),{type:'number',min:0,max:10,step:'0.01'})}
+                <label class="ccor-ad-form-field"><span>Cuenta como deuda</span><select name="deuda"><option value="0" ${!record.deuda?'selected':''}>No</option><option value="1" ${record.deuda?'selected':''}>Sí</option></select></label>
+                ${formField_cor('Fecha promesa','fecha_promesa_pago',record.fecha_promesa_pago,{type:'date'})}`:''}
+                ${formField_cor('Monto Pagado','monto_pagado',record.monto_pagado,{type:'number',step:'0.01',readonly:record.integral&&record.vinculo_ppns})}
+                ${formField_cor('Pagado sin IVA','pagado_sin_iva',record.pagado_sin_iva,{type:'number',step:'0.01',readonly:record.integral&&record.vinculo_ppns})}
+                ${formField_cor('Pendiente de Pago','pendiente_pago',record.pendiente_pago,{type:'number',step:'0.01',readonly:record.integral&&record.vinculo_ppns})}
                 ${formField_cor('Fecha de Pago','fecha_pago',record.fecha_pago,{type:'date'})}
                 ${formField_cor('Semana de Pago','semana_pago',record.semana_pago)}
                 ${formField_cor('Gasto Ejercido','gasto_ejercido',record.gasto_ejercido)}
@@ -724,6 +730,7 @@
     const raw=Object.fromEntries(new FormData(form).entries());
     Object.keys(raw).forEach(key=>{ if(typeof raw[key]==='string') raw[key]=raw[key].trim(); });
     if(raw.iva_pct) raw.iva_pct=raw.iva_pct+'%';
+    if(raw.porcentaje_fondo_garantia)raw.porcentaje_fondo_garantia=raw.porcentaje_fondo_garantia+'%';
     if(raw.utilidad_real_pct) raw.utilidad_real_pct=raw.utilidad_real_pct+'%';
     if(raw.moneda) raw.moneda=String(raw.moneda).toUpperCase();
     return raw;
@@ -948,6 +955,7 @@
     state.records=Array.isArray(state.response.data)?state.response.data:[];
     state.summary=state.response.resumen&&typeof state.response.resumen==='object'?state.response.resumen:{};
     state.catalogs=state.response.catalogos&&typeof state.response.catalogos==='object'?state.response.catalogos:state.catalogs;
+    state.integral=state.response.integral===true;
     const p=state.response.paginacion&&typeof state.response.paginacion==='object'?state.response.paginacion:{};
     state.pagination.page=Number(p.pagina)||1;
     state.pagination.pageSize=Number(p.tamano)||PAGE_SIZE;

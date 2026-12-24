@@ -852,9 +852,9 @@
                 <th>Condición</th>
                 <th>Factura</th>
                 <th>Mon</th>
-                <th>Subtotal</th>
-                <th>IVA</th>
-                <th>Total</th>
+                <th>${state.detail?.integral?.habilitado?'Subtotal cobrable':'Subtotal'}</th>
+                <th>${state.detail?.integral?.habilitado?'IVA (referencia)':'IVA'}</th>
+                <th>${state.detail?.integral?.habilitado?'Total sin IVA':'Total'}</th>
                 <th>Fecha pago</th>
                 <th>Pago M.E.</th>
                 <th>Pago MXN</th>
@@ -1096,7 +1096,7 @@
       const appliedTo=text_cor(row&&row.aplicado_a_condicion,'');
       return `
       <tr ${manualMode_cor()?`data-ccor-manual-factura="${escapeHtml_cor(row.id_factura_cor)}"`:''}>
-        <td><b>${escapeHtml_cor(text_cor(row.factura))}</b></td>
+        <td><b>${escapeHtml_cor(text_cor(row.factura))}</b>${row.es_provisional?' (Provisional)':''}</td>
         <td>${escapeHtml_cor(text_cor(row.tipo_concepto))}</td>
         <td class="ccor-ec-condition">${escapeHtml_cor(text_cor(row.concepto))}</td>
         <td>${escapeHtml_cor(formatDate_cor(row.fecha_factura))}</td>
@@ -1113,14 +1113,15 @@
             ${escapeHtml_cor(formatAmount_cor(row.total))}
           </button>
         </td>
-        <td class="ccor-ec-num"><b>${escapeHtml_cor(formatAmount_cor(paid))}</b></td>
+        <td class="ccor-ec-num"><b>${escapeHtml_cor(formatAmount_cor(paid))}</b>${state.detail?.integral?.habilitado?'<small> · Aplicado '+escapeHtml_cor(formatAmount_cor(row.importe_cobertura))+'</small>':''}</td>
         <td class="ccor-ec-num ${appliedTo?'is-applied':'is-pending'}">
           ${appliedTo
             ? `<span class="ccor-ec-badge is-warn">Aplicado a ${escapeHtml_cor(appliedTo)}</span>`
-            : (Number(row.saldo_a_favor)>0?`<span class="ccor-ec-badge is-ok">A favor ${escapeHtml_cor(formatAmount_cor(row.saldo_a_favor))}</span>`:escapeHtml_cor(formatAmount_cor(difference)))}
+            : (Number(row.saldo_a_favor)>0?`<span class="ccor-ec-badge is-ok">A favor ${escapeHtml_cor(formatAmount_cor(row.saldo_a_favor))}</span> · Pendiente ${escapeHtml_cor(formatAmount_cor(difference))}`:escapeHtml_cor(formatAmount_cor(difference)))}
         </td>
         <td><span class="ccor-ec-badge ${statusClass_cor(row.estatus_factura)}">${escapeHtml_cor(text_cor(row.estatus_factura))}</span></td>
         <td>${escapeHtml_cor(formatDate_cor(row.fecha_vencimiento))}</td>
+        ${state.detail?.integral?.habilitado&&manualCanEdit_cor()?'<td><button type="button" class="ccor-f6-btn" data-factura-edit="'+escapeHtml_cor(row.id_factura_cor)+'">Editar</button> <button type="button" class="ccor-f6-btn" data-factura-remove="'+escapeHtml_cor(row.id_factura_cor)+'">Eliminar</button></td>':''}
       </tr>`;
     }).join('');
   }
@@ -1139,19 +1140,20 @@
           <label><span>Tipo</span><select id="ccor-ec-factura-tipo"><option value="HITO">Hito</option><option value="ADITIVA">Aditiva</option></select></label>
           <label class="is-wide"><span>Concepto</span><select id="ccor-ec-factura-concepto"></select></label>
           <label><span>Factura *</span><input id="ccor-ec-factura-folio" maxlength="150" autocomplete="off"></label>
+          ${detail.integral?.habilitado?'<label><span>Provisional (sin folio definitivo)</span><input type="checkbox" id="ccor-ec-factura-provisional"></label>':''}
           <label><span>Fecha factura</span><input id="ccor-ec-factura-fecha" type="date"></label>
           <label><span>Moneda</span><input id="ccor-ec-factura-moneda" maxlength="3" readonly></label>
           <label><span>Subtotal</span><input id="ccor-ec-factura-subtotal" type="number" step="0.01"></label>
           <label><span>IVA</span><input id="ccor-ec-factura-iva" type="number" step="0.01"></label>
           <label><span>Total</span><input id="ccor-ec-factura-total" type="number" step="0.01" readonly></label>
-          <label><span>Estatus factura</span><select id="ccor-ec-factura-estatus"><option value="">Sin estatus</option><option value="No pagado">No pagado</option><option value="Pagado">Pagado</option></select></label>
+          <label><span>Estatus factura</span><select id="ccor-ec-factura-estatus" ${detail.integral?.habilitado?'disabled':''}><option value="">Sin estatus</option><option value="No pagado">No pagado</option><option value="Pagado">Pagado</option></select></label>
           <label><span>Fecha vencimiento</span><input id="ccor-ec-factura-vencimiento" type="date"></label>
           <div class="ccor-ec-factura-form-actions"><button id="ccor-ec-factura-cancelar" class="ccor-ec-btn" type="button">Cancelar</button><button id="ccor-ec-factura-guardar" class="ccor-ec-btn ccor-ec-btn-primary" type="button">Guardar factura</button></div>
-          <small class="ccor-ec-factura-note">El estatus de cobranza no se calcula automáticamente desde las asignaciones de Pagos.</small>
+          <small class="ccor-ec-factura-note">${detail.integral?.habilitado?'El saldo cobrable se calcula sin IVA; la factura se cubre por pagos efectivos.':'El estatus de cobranza no se calcula automáticamente desde las asignaciones de Pagos.'}</small>
         </div>
         <div class="ccor-ec-table-wrap ccor-ec-facturas-wrap">
-          <table class="ccor-ec-table ccor-ec-facturas-table" ${manualMode_cor(detail)?`data-ccor-manual-mode="1" data-ccor-manual-editable="${readonly?0:1}"`:''}>
-            <thead><tr><th>Factura</th><th>Tipo</th><th>Concepto</th><th>Fecha</th><th>Mon</th><th>Total</th><th>Pagado</th><th>Diferencia</th><th>Estatus</th><th>Vencimiento</th></tr></thead>
+          <table class="ccor-ec-table ccor-ec-facturas-table" ${detail.integral?.habilitado?'data-ccor-integral-mode="1"':''} ${manualMode_cor(detail)?`data-ccor-manual-mode="1" data-ccor-manual-editable="${readonly?0:1}"`:''}>
+            <thead><tr><th>Factura</th><th>Tipo</th><th>Concepto</th><th>Fecha</th><th>Mon</th><th>${detail.integral?.habilitado?'Total factura con IVA':'Total'}</th><th>${detail.integral?.habilitado?'Recibido / Aplicado sin IVA':'Pagado'}</th><th>Diferencia</th><th>Estatus</th><th>Vencimiento</th>${detail.integral?.habilitado&&manualCanEdit_cor(detail)?'<th>Acciones</th>':''}</tr></thead>
             <tbody>${renderFacturasRows_cor(rows)}</tbody>
           </table>
         </div>
@@ -1202,9 +1204,9 @@
     });
     const body=rows.map(row=>`<tr data-ccor-manual-id="${escapeHtml_cor(row.id_rel_pago)}">
       <td><b>${escapeHtml_cor(text_cor(row.factura))}</b></td>
-      <td class="ccor-ec-num">${escapeHtml_cor(formatAmount_cor(row.importe_aplicado))}</td>
+      <td class="ccor-ec-num">${escapeHtml_cor(formatAmount_cor(row.importe_aplicado))}${row.id_rel_pago_credito!=null&&Number(row.importe_cobertura)>0?' · Aplicación crédito '+escapeHtml_cor(formatAmount_cor(row.importe_cobertura)):''}</td>
       <td>${escapeHtml_cor(text_cor(row.moneda))}</td>
-      <td>${escapeHtml_cor(formatDate_cor(row.fecha_pago))}</td>
+      <td>${escapeHtml_cor(formatDate_cor(row.fecha_pago))}${detail.integral?.habilitado&&row.fecha_pago>manualToday_cor()?' · Fecha futura (sin efecto al corte)':''}</td>
       <td>${escapeHtml_cor(text_cor(row.estatus_pago))}</td>
       <td>${row.tipo_cambio==null?'—':escapeHtml_cor(row.tipo_cambio+' · '+formatMoney_cor(row.importe_mxn,'MXN'))}</td>
       ${editable?`<td>${row.bloqueado!==false?'Histórico / revertido':`<div class="ccor-f6-actions">
@@ -1218,10 +1220,17 @@
         ${editable||preview?`<button type="button" class="ccor-ec-btn ccor-ec-btn-primary" data-ccor-manual-open ${available||preview?'':'disabled'}>+ Crear nuevo</button>`:''}</div>
       ${pending?'<p class="ccor-ec-inline-status is-warn">Pendiente de migrar SQL: se conservan los saldos vigentes de Fuente y Facturas. El nuevo formulario está disponible para revisión, sin guardar pagos todavía.</p>':''}
       ${credits.size?`<p><b>Saldo a favor:</b> ${[...credits].map(([currency,value])=>escapeHtml_cor(formatMoney_cor(value,currency)+' '+currency)).join(' · ')}</p>`:''}
+      ${detail.integral?.habilitado&&editable&&detail.integral.creditos.length?`<div class="ccor-ec-factura-form">
+        <label><span>Crédito de origen</span><select id="ccor-ec-credit-source">${detail.integral.creditos.map(c=>'<option value="'+escapeHtml_cor(c.id_rel_pago)+'">'+escapeHtml_cor(c.factura+' · '+formatMoney_cor(c.disponible,c.moneda)+' '+c.moneda)+'</option>').join('')}</select></label>
+        <label><span>Factura destino</span><select id="ccor-ec-credit-dest"><option value="">Selecciona...</option>${getFacturas_cor(detail).filter(f=>f.puede_recibir_pago).map(f=>'<option value="'+escapeHtml_cor(f.id_factura_cor)+'">'+escapeHtml_cor(f.factura+' · '+f.concepto+' · '+f.moneda)+'</option>').join('')}</select></label>
+        <label><span>Importe sin IVA</span><input type="number" min="0.01" step="0.01" id="ccor-ec-credit-amount"></label>
+        <button type="button" class="ccor-ec-btn" data-credit-apply>Aplicar saldo a favor</button>
+        <button type="button" class="ccor-ec-btn" data-credit-refund>Registrar devolución</button>
+      </div>`:''}
       <div id="ccor-ec-pago-status" class="ccor-ec-inline-status" aria-live="polite"></div>
       <form id="ccor-ec-manual-form" class="ccor-ec-factura-form" hidden></form>
       <div class="ccor-ec-table-wrap ccor-ec-pagos-wrap"><table class="ccor-ec-table ccor-ec-pagos-manuales-table">
-        <thead><tr><th>Factura</th><th>Valor</th><th>Mon</th><th>Fecha de Pago</th><th>Estatus</th><th>TDC</th>${editable?'<th>Acciones</th>':''}</tr></thead>
+        <thead><tr><th>Factura</th><th>Valor sin IVA</th><th>Mon</th><th>Fecha de Pago</th><th>Estatus</th><th>TDC</th>${editable?'<th>Acciones</th>':''}</tr></thead>
         <tbody>${body||`<tr><td colspan="${editable?7:6}" class="ccor-ec-table-empty">${pending?'Historial pendiente de migración.':'Sin pagos registrados.'}</td></tr>`}</tbody>
       </table></div></section>`;
   }
@@ -1273,7 +1282,7 @@
       const options=candidates.map(row=>`<option value="${escapeHtml_cor(row.id_factura_cor)}"${Number(row.id_factura_cor)===Number(facturaId)?' selected':''}>${escapeHtml_cor(text_cor(row.factura)+' · '+text_cor(row.concepto,'')+' · '+text_cor(row.moneda)+' · Pendiente '+formatAmount_cor(row.saldo))}</option>`).join('');
       form.innerHTML=`<label class="is-wide"><span>Factura *</span><select name="factura" required ${movement?'disabled':''}><option value="">Seleccionar factura...</option>${options}</select></label>
         <label><span>Valor (<span data-manual-moneda></span>) *</span><input name="importe_aplicado" type="number" step="0.01" min="0.01" required value="${escapeHtml_cor(movement?.importe_aplicado??'')}"></label>
-        <label><span>Fecha de Pago *</span><input name="fecha_pago" type="date" required value="${escapeHtml_cor(movement?.fecha_pago||manualToday_cor())}"></label>
+        <label><span>Fecha de Pago *</span><input name="fecha_pago" type="date" required max="${manualToday_cor()}" value="${escapeHtml_cor(movement?.fecha_pago||manualToday_cor())}"></label>
         <label><span>Estatus *</span><select name="estatus_pago" required><option value="">Seleccionar...</option>${['Parcial','Pagado'].map(value=>`<option value="${value}"${movement?.estatus_pago===value?' selected':''}>${value}</option>`).join('')}</select></label>
         <label data-manual-tdc-label hidden><span>TDC</span><input type="checkbox" name="tdc" ${movement?.tipo_cambio!=null?'checked':''}></label>
         <label data-manual-tdc-field hidden><span>Tipo de cambio (MXN/USD)</span><input name="tipo_cambio" type="number" min="0.000001" step="0.000001" value="${escapeHtml_cor(movement?.tipo_cambio??'')}"></label>
@@ -1322,6 +1331,7 @@
   function renderFondoGarantiaSection_cor(detail){
     if(detail?.seccion_d!==true)return '';
     const rows=getMovements_cor(detail).filter(row=>row.seccion_d===true&&row.es_parcial_integrado!==true&&row.fondo_garantia===true);
+    if(detail.integral?.habilitado)rows.push(...(detail.aditivas||[]).filter(a=>a.fondo_garantia).map(a=>({...a,condicion:'Aditiva '+(a.no_cot||a.id_aditiva_cor)})));
     const totals=new Map();
     for(const row of rows){
       const c=String(row.moneda||'').trim().toUpperCase();
@@ -1466,22 +1476,36 @@
     const type=String(document.getElementById('ccor-ec-factura-tipo')?.value||'HITO').toUpperCase();
     const select=document.getElementById('ccor-ec-factura-concepto');
     if(!select) return;
-    const rows=getFacturaCatalog_cor(type);
+    const rows=getFacturaCatalog_cor(type).filter(row=>row.puede_facturar!==false||state.editFacturaId);
     select.innerHTML='<option value="">Selecciona...</option>'+rows.map(row=>`<option value="${escapeHtml_cor(row.id_concepto)}">${escapeHtml_cor(text_cor(row.label))}</option>`).join('');
     prefillFacturaConcept_cor();
   }
 
-  function openFacturaForm_cor(){
+  function openFacturaForm_cor(editId=null){
     const form=document.getElementById('ccor-ec-factura-form');
     if(!form||isViewerReadonly_cor()) return;
+    state.editFacturaId=editId;
     form.hidden=false;
     setFacturaStatus_cor('','');
+    const row=editId?manualInvoice_cor(editId):null;
+    const set=(name,value)=>{const el=document.getElementById('ccor-ec-factura-'+name);if(el)el.value=value??'';};
+    const type=document.getElementById('ccor-ec-factura-tipo'),concept=document.getElementById('ccor-ec-factura-concepto');
+    type.disabled=concept.disabled=!!row;
+    if(row)type.value=row.tipo_concepto;
     syncFacturaConceptOptions_cor();
+    const provisional=document.getElementById('ccor-ec-factura-provisional');
+    if(provisional)provisional.checked=!!row?.es_provisional;
+    if(row){
+      concept.value=row.tipo_concepto==='HITO'?row.id_fuente_cor:row.id_aditiva_cor;
+      set('folio',row.factura);set('fecha',row.fecha_factura);set('moneda',row.moneda);
+      set('subtotal',row.subtotal);set('iva',row.iva);set('vencimiento',row.fecha_vencimiento);syncFacturaTotal_cor();
+    }else{set('folio','');set('fecha','');set('vencimiento','');}
   }
 
   function closeFacturaForm_cor(){
     const form=document.getElementById('ccor-ec-factura-form');
     if(form) form.hidden=true;
+    state.editFacturaId=null;
     setFacturaStatus_cor('','');
   }
 
@@ -1492,11 +1516,12 @@
     const factura=String(document.getElementById('ccor-ec-factura-folio')?.value||'').trim();
     if(!['HITO','ADITIVA'].includes(type)){setFacturaStatus_cor('Selecciona Hito o Aditiva.','error');return false;}
     if(!Number.isInteger(idConcepto)||idConcepto<=0){setFacturaStatus_cor('Selecciona el concepto relacionado.','error');return false;}
-    if(!factura){setFacturaStatus_cor('Captura la Factura.','error');return false;}
+    const provisional=document.getElementById('ccor-ec-factura-provisional')?.checked===true;
+    if(!factura&&!provisional){setFacturaStatus_cor('Captura la Factura o selecciona Provisional.','error');return false;}
     const payload={
       tipo_concepto:type,
       id_concepto:idConcepto,
-      factura,
+      factura,es_provisional:provisional,
       fecha_factura:String(document.getElementById('ccor-ec-factura-fecha')?.value||'').trim()||null,
       subtotal:nullableNumberFromInput_cor(document.getElementById('ccor-ec-factura-subtotal')?.value),
       iva:nullableNumberFromInput_cor(document.getElementById('ccor-ec-factura-iva')?.value),
@@ -1510,8 +1535,9 @@
     setFacturaStatus_cor('Guardando Factura...','loading');
     try{
       const ppns=String(state.detail&&state.detail.proyecto&&state.detail.proyecto.ppns||state.selectedPpns||'').trim();
-      await apiRequest_cor(LIST_PATH+'/'+encodeURIComponent(ppns)+'/facturas',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(payload),dedupe:false});
+      await apiRequest_cor(LIST_PATH+'/'+encodeURIComponent(ppns)+'/facturas'+(state.editFacturaId?'/'+encodeURIComponent(state.editFacturaId):''),{method:state.editFacturaId?'PUT':'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(payload),dedupe:false});
       if(window.ManttoHttp&&typeof window.ManttoHttp.invalidate==='function') window.ManttoHttp.invalidate(LIST_PATH+'/'+encodeURIComponent(ppns));
+      state.editFacturaId=null;
       await loadDetail_cor(ppns,{force:true});
       return true;
     }catch(error){
@@ -1521,6 +1547,29 @@
       state.invoiceSaving=false;
       if(button){button.disabled=false;button.textContent='Guardar factura';}
     }
+  }
+
+  async function mutateIntegral_cor(path,method,payload,status){
+    if(!manualCanEdit_cor()||!state.detail?.integral?.habilitado||state.paymentSaving||state.invoiceSaving)return;
+    state.paymentSaving=true;
+    const ppns=String(state.detail.proyecto.ppns);
+    try{
+      await apiRequest_cor(LIST_PATH+'/'+encodeURIComponent(ppns)+path,{method,headers:{'Content-Type':'application/json','Accept':'application/json'},...(payload?{body:JSON.stringify(payload)}:{}),dedupe:false});
+      if(window.ManttoHttp?.invalidate)window.ManttoHttp.invalidate(LIST_PATH+'/'+encodeURIComponent(ppns));
+      await loadDetail_cor(ppns,{force:true});
+    }catch(error){status(text_cor(error.message,'No se pudo guardar.'),'error');}
+    finally{state.paymentSaving=false;}
+  }
+  function creditAction_cor(refund){
+    const source=document.getElementById('ccor-ec-credit-source'),dest=document.getElementById('ccor-ec-credit-dest'),value=document.getElementById('ccor-ec-credit-amount');
+    const credit=state.detail.integral.creditos.find(c=>String(c.id_rel_pago)===source?.value);
+    const target=refund?credit?.id_factura_cor:Number(dest?.value);
+    const amount=String(value?.value||'');
+    if(!credit||!target||!(Number(amount)>0)||Number(amount)>credit.disponible){setPagoStatus_cor('Selecciona crédito, destino e importe válido.','error');return;}
+    const f=manualInvoice_cor(target);
+    if(!refund&&(!f||f.moneda!==credit.moneda||!f.puede_recibir_pago||Number(amount)>f.saldo)){setPagoStatus_cor('El destino debe tener saldo suficiente y la misma moneda.','error');return;}
+    if(!window.confirm((refund?'¿Confirmar devolución de ':'¿Autorizar aplicación de ')+amount+' '+credit.moneda+'?'))return;
+    mutateIntegral_cor('/facturas/'+encodeURIComponent(target)+(refund?'/devolver-credito':'/aplicar-credito'),'POST',{id_rel_pago_credito:credit.id_rel_pago,importe:amount,autorizado:true},setPagoStatus_cor);
   }
 
   function renderDetail_cor(){
@@ -1624,7 +1673,8 @@
           </div>
 
           <div class="ccor-ec-hero-actions">
-            ${manualReady_cor(detail)&&!manualCanEdit_cor(detail)?'':`<button id="ccor-ec-edit" class="ccor-ec-btn ccor-ec-btn-primary" type="button">Editar</button>`}
+            ${detail.integral?.cerrado?'<span class="ccor-ec-badge is-ok">Cerrado · solo consulta</span>':detail.integral?.habilitado&&manualCanEdit_cor(detail)?'<button type="button" class="ccor-ec-btn" data-estado-cerrar '+(detail.integral.motivos_cierre.length?'disabled':'')+'>Cerrar Estado de Cuenta</button>':''}
+            ${manualReady_cor(detail)&&!manualCanEdit_cor(detail)?'':`<button id="ccor-ec-edit class="ccor-ec-btn ccor-ec-btn-primary" type="button">Editar</button>`}
             <span
               class="ccor-ec-badge ${statusClass_cor(project.contractual)}"
             >
@@ -1637,6 +1687,7 @@
         </section>
 
 
+        ${detail.integral?.habilitado&&!detail.integral.cerrado&&detail.integral.motivos_cierre.length?`<details class="ccor-ec-card"><summary>Validaciones de cierre pendientes (${detail.integral.motivos_cierre.length})</summary><ul>${detail.integral.motivos_cierre.map(r=>'<li>'+escapeHtml_cor(r)+'</li>').join('')}</ul></details>`:''}
         <section class="ccor-ec-card ccor-ec-project-header">
 
           <div>
@@ -2056,6 +2107,13 @@
       if(event.target.id==='ccor-ec-manual-form'){event.preventDefault();saveManualForm_cor(event.target);}
     });
     root.addEventListener('click',event=>{
+      const editFactura=event.target.closest('[data-factura-edit]');
+      if(editFactura){openFacturaForm_cor(editFactura.dataset.facturaEdit);return;}
+      const removeFactura=event.target.closest('[data-factura-remove]');
+      if(removeFactura){if(window.confirm('¿Eliminar esta factura sin historial de pagos?'))mutateIntegral_cor('/facturas/'+encodeURIComponent(removeFactura.dataset.facturaRemove),'DELETE',null,setFacturaStatus_cor);return;}
+      if(event.target.closest('[data-credit-apply]')){creditAction_cor(false);return;}
+      if(event.target.closest('[data-credit-refund]')){creditAction_cor(true);return;}
+      if(event.target.closest('[data-estado-cerrar]')){if(window.confirm('¿Confirmas cerrar el Estado de Cuenta? Quedará de solo consulta.'))mutateIntegral_cor('/cerrar','POST',{},(msg)=>window.alert(msg));return;}
       const createManual=event.target.closest('[data-ccor-manual-open]');
       if(createManual){openManualForm_cor({facturaId:createManual.dataset.ccorManualOpen||null});return;}
       const editManual=event.target.closest('[data-ccor-manual-edit]');

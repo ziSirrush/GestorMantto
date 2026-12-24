@@ -30,6 +30,53 @@ function parents(rows){
     if(found.length===1&&number(found[0].total)>0)out.set(r,found[0]);
   }return out;
 }
+// Una factura activa, aun cancelada, sigue vinculada hasta que se retire
+// la relacion. No se puede alterar su concepto ni su padre contractual.
+function lockedHitoIds(rows,facturas){
+  const byId=new Map(rows.map(r=>[String(r.id_fuente_cor),r])),parent=parents(rows),locked=new Set();
+  for(const f of facturas||[]){
+    if([false,0,'0'].includes(f.activo)||key(f.tipo_concepto)!=='HITO')continue;
+    const row=byId.get(String(f.id_fuente_cor));
+    if(!row)continue;
+    locked.add(String(row.id_fuente_cor));
+    if(parent.has(row))locked.add(String(parent.get(row).id_fuente_cor));
+  }
+  return locked;
+}
+function protectHitos(rows,facturas,changes){
+  const locked=lockedHitoIds(rows,facturas);
+  const previous=new Map(rows.map(r=>[String(r.id_fuente_cor),r]));
+  const fail=(id)=>{throw Object.assign(new Error('El hito '+id+' tiene facturas asociadas; no se puede modificar su estructura ni eliminarlo.'),{statusCode:409,code:'COBRANZA_COR_HITO_FACTURADO'});};
+  const normalized=v=>v==null||v===''?null:String(v).trim();
+  const sameNumber=(a,b,scale)=>number(a)===null||number(b)===null?number(a)===number(b):Math.round(Number(a)*scale)===Math.round(Number(b)*scale);
+  for(const change of changes){
+    const id=String(change.id_fuente_cor);
+    if(!locked.has(id))continue;
+    const old=previous.get(id);
+    if(change.eliminar)fail(id);
+    if(normalized(old.condicion)!==normalized(change.condicion)||key(old.moneda)!==key(change.moneda)
+      ||!sameNumber(old.porcentaje,change.porcentaje,1000000)
+      ||(old.orden_hito!=null&&!sameNumber(old.orden_hito,change.orden_hito,1))
+      ||['subtotal','iva','total'].some(field=>!sameNumber(old[field],change[field],100)))fail(id);
+    // Conservar precision original: los cambios operativos (deuda, fondo,
+    // promesa) no deben reescribir una base monetaria historica redondeada.
+    for(const field of ['condicion','moneda','porcentaje','orden_hito','subtotal','iva','total'])change[field]=old[field];
+  }
+  // No permitir que se desvincule un parcial facturado por un cambio de
+  // nombre, moneda o ambiguedad introducida en otra fila.
+  const byChange=new Map(changes.filter(r=>r.id_fuente_cor!=null).map(r=>[String(r.id_fuente_cor),r]));
+  const updated=rows.filter(r=>!byChange.get(String(r.id_fuente_cor))?.eliminar)
+    .map(r=>({...r,...byChange.get(String(r.id_fuente_cor))}))
+    .concat(changes.filter(r=>r.id_fuente_cor==null&&!r.eliminar));
+  const oldParents=parents(rows),newParents=parents(updated);
+  const newById=new Map(updated.filter(r=>r.id_fuente_cor!=null).map(r=>[String(r.id_fuente_cor),r]));
+  for(const id of locked){
+    const before=oldParents.get(previous.get(id))?.id_fuente_cor??null;
+    const after=newParents.get(newById.get(id))?.id_fuente_cor??null;
+    if(String(before)!==String(after))fail(id);
+  }
+  return locked;
+}
 function invoiceIndex(rows,facturas){
   const parent=parents(rows),byId=new Map(rows.map(r=>[String(r.id_fuente_cor),r])),grouped=new Map();
   for(const f of facturas||[]){if(!current(f)||key(f.tipo_concepto)!=='HITO')continue;const r=byId.get(String(f.id_fuente_cor));if(!r)continue;const p=parent.get(r)||r;const k=String(p.id_fuente_cor);if(!grouped.has(k))grouped.set(k,[]);grouped.get(k).push(f);}
@@ -96,4 +143,4 @@ function decorate(rows,sourceRows,facturas,corte){
     }
   }return rows;
 }
-module.exports={yes,config,general,individual,fund,parents,invoiceIndex,current,due,calculate,decorate};
+module.exports={yes,config,general,individual,fund,parents,lockedHitoIds,protectHitos,invoiceIndex,current,due,calculate,decorate};
