@@ -1153,7 +1153,7 @@
         </div>
         <div class="ccor-ec-table-wrap ccor-ec-facturas-wrap">
           <table class="ccor-ec-table ccor-ec-facturas-table" ${detail.integral?.habilitado?'data-ccor-integral-mode="1"':''} ${manualMode_cor(detail)?`data-ccor-manual-mode="1" data-ccor-manual-editable="${readonly?0:1}"`:''}>
-            <thead><tr><th>Factura</th><th>Tipo</th><th>Concepto</th><th>Fecha</th><th>Mon</th><th>${detail.integral?.habilitado?'Total factura con IVA':'Total'}</th><th>${detail.integral?.habilitado?'Recibido / Aplicado sin IVA':'Pagado'}</th><th>Diferencia</th><th>Estatus</th><th>Vencimiento</th>${detail.integral?.habilitado&&manualCanEdit_cor(detail)?'<th>Acciones</th>':''}</tr></thead>
+            ${detail.integral?.habilitado?`<thead><tr><th>Factura</th><th>Tipo</th><th>Concepto</th><th>Fecha</th><th>Mon</th><th>Total factura con IVA</th><th>Recibido / Aplicado sin IVA</th><th>Diferencia</th><th>Estatus</th><th>Vencimiento</th>${manualCanEdit_cor(detail)?'<th>Acciones</th>':''}</tr></thead>`:'<thead><tr><th>Factura</th><th>Tipo</th><th>Concepto</th><th>Fecha</th><th>Mon</th><th>Total</th><th>Pagado</th><th>Diferencia</th><th>Estatus</th><th>Vencimiento</th></tr></thead>'}
             <tbody>${renderFacturasRows_cor(rows)}</tbody>
           </table>
         </div>
@@ -1230,7 +1230,7 @@
       <div id="ccor-ec-pago-status" class="ccor-ec-inline-status" aria-live="polite"></div>
       <form id="ccor-ec-manual-form" class="ccor-ec-factura-form" hidden></form>
       <div class="ccor-ec-table-wrap ccor-ec-pagos-wrap"><table class="ccor-ec-table ccor-ec-pagos-manuales-table">
-        <thead><tr><th>Factura</th><th>Valor sin IVA</th><th>Mon</th><th>Fecha de Pago</th><th>Estatus</th><th>TDC</th>${editable?'<th>Acciones</th>':''}</tr></thead>
+        ${detail.integral?.habilitado?'<thead><tr><th>Factura</th><th>Valor sin IVA</th><th>Mon</th><th>Fecha de Pago</th><th>Estatus</th><th>TDC</th>':'<thead><tr><th>Factura</th><th>Valor</th><th>Mon</th><th>Fecha de Pago</th><th>Estatus</th><th>TDC</th>'}${editable?'<th>Acciones</th>':''}</tr></thead>
         <tbody>${body||`<tr><td colspan="${editable?7:6}" class="ccor-ec-table-empty">${pending?'Historial pendiente de migración.':'Sin pagos registrados.'}</td></tr>`}</tbody>
       </table></div></section>`;
   }

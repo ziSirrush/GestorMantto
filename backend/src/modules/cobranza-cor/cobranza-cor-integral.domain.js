@@ -46,6 +46,7 @@ function snapshot({hitos=[],aditivas=[],facturas=[],movimientos=[],fecha=fechaOp
     const k=key(f.tipo_concepto)==='HITO'?hitoKey.get(id(f.id_fuente_cor)):conceptKey('ADITIVA',f.id_aditiva_cor);
     const c=conceptos.get(k),active=D.current(f);
     const entry={row:f,concept:c,active,base:cents(f.subtotal),cobertura:0,recibido:0,credito:0,documental:0};
+    entry.legacyPartial=!!c&&c.tipo==='HITO'&&id(c.id)!==id(f.id_fuente_cor)&&entry.base===0;
     invoices.set(id(f.id_factura_cor),entry);
     if(!active)continue;
     if(!c){error(null,'Factura sin concepto vigente: '+f.id_factura_cor);continue;}
@@ -104,7 +105,7 @@ function snapshot({hitos=[],aditivas=[],facturas=[],movimientos=[],fecha=fechaOp
   const ordered=active.filter(m=>m.importe_cobertura==null).sort((a,b)=>a.fecha_pago.localeCompare(b.fecha_pago)||Number(a.id_rel_pago)-Number(b.id_rel_pago));
   for(const m of ordered){
     const f=invoices.get(id(m.id_factura_cor)),c=f.concept;
-    const available=Math.max(0,Math.min((f.base??0)-f.cobertura,(c.cobrable??0)-c.cobertura));
+    const available=Math.max(0,Math.min((f.legacyPartial?c.cobrable??0:f.base??0)-f.cobertura,(c.cobrable??0)-c.cobertura));
     coverage(m,Math.min(cents(m.importe_aplicado),available));
   }
   transfers.sort((a,b)=>a.fecha_pago.localeCompare(b.fecha_pago)||Number(a.id_rel_pago)-Number(b.id_rel_pago));
@@ -140,7 +141,7 @@ function snapshot({hitos=[],aditivas=[],facturas=[],movimientos=[],fecha=fechaOp
     }
     if(agingRemaining>0)c.vencimientos.push({importe:agingRemaining,fecha:c.row.fecha_promesa_pago||null,id_factura_cor:null});
     for(const f of c.facturas){
-      if(f.base!=null&&f.cobertura>f.base)error(c,'Cobertura superior al subtotal de factura: '+f.row.id_factura_cor);
+      if(!f.legacyPartial&&f.base!=null&&f.cobertura>f.base)error(c,'Cobertura superior al subtotal de factura: '+f.row.id_factura_cor);
       f.documental=f.base==null?null:Math.max(0,f.base-f.cobertura);
       f.saldo=f.documental==null||c.saldo==null?null:Math.min(f.documental,c.saldo);
       f.cobrable=f.saldo==null?null:f.cobertura+f.saldo;
@@ -152,8 +153,9 @@ function snapshot({hitos=[],aditivas=[],facturas=[],movimientos=[],fecha=fechaOp
 function invoiceFields(f){
   if(!f)return {};
   const active=f.active&&!!f.concept;
-  const status=!f.active?'Cancelada':!active?'Sin conciliar':f.cobertura>0&&f.saldo===0?'Pagado':f.cobertura>0?'Parcial':'No pagado';
+  const status=!f.active?'Cancelada':!active?'Sin conciliar':f.legacyPartial&&f.cobertura>0?'Aplicado a '+f.concept.row.condicion:f.cobertura>0&&f.saldo===0?'Pagado':f.cobertura>0?'Parcial':'No pagado';
   return {importe_pagado:money(f.recibido),pagado:money(f.recibido),importe_cobertura:money(f.cobertura),importe_cobrable:money(f.cobrable),saldo:money(f.saldo),saldo_documental:money(f.documental),saldo_a_favor:money(f.credito),estatus_factura:status,puede_recibir_pago:active&&f.puede_recibir_pago===true,es_provisional:Number(f.row.es_provisional)===1,
+    aplicado_a_condicion:f.legacyPartial&&f.cobertura>0?f.concept.row.condicion:null,
     bloqueada_por_hito:active&&f.documental>0&&f.saldo===0};
 }
 function closingReasons(snap,movimientos,fecha=fechaOperativa_cor()){

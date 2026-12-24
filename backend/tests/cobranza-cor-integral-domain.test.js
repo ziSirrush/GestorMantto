@@ -63,3 +63,9 @@ test('redondeo comercial de centavos antes de aplicar porcentaje',()=>{
  assert.equal(F.cents('1.005'),101);assert.equal(F.cents('-1.005'),-101);
  assert.equal(F.cents('17250.0000'),1725000);
 });
+test('parcial físico legado sin base propia aplica al hito principal sin convertir el pago en crédito',()=>{
+ const root={...h(1,1000,false),condicion:'Anticipo'},partial={...root,id_fuente_cor:2,condicion:'Parcial Anticipo 1',subtotal:0,total:0,porcentaje:0};
+ const s=snap([root,partial],[f(1,1,1000),f(2,2,0)],[m(1,1,200),m(2,2,300)]);
+ assert.equal(concept(s,1).cobertura,50000);assert.equal(concept(s,1).credito,0);assert.equal(concept(s,1).saldo,50000);
+ assert.equal(s.errors.length,0);assert.equal(F.invoiceFields(s.invoices.get('2')).aplicado_a_condicion,'Anticipo');
+});

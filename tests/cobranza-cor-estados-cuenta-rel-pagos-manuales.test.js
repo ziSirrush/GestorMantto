@@ -65,7 +65,9 @@ function fixture({ facts = invoices, source = sourceRows, moves = movements, man
   vm.runInNewContext(serviceSource, {
     module: service, process: { env:{} },
     require: name => name.endsWith('pagos.repository') ? ns
-      : name.endsWith('manuales.integration') ? integration.exports : repository
+      : name.endsWith('manuales.integration') ? integration.exports
+      : name.endsWith('deuda.domain') ? require('../backend/src/modules/cobranza-cor/cobranza-cor-deuda.domain')
+      : repository
   });
   return { api:service.exports, calls };
 }
@@ -139,6 +141,8 @@ test('formulario de Estado de Cuenta usa el mismo neto de REL Pagos', async () =
   const f=fixture(), form=await f.api.formularioEstadoCuenta_cor('QA-PROY',scope);
   assert.equal(form.hitos[0].pago_contabilizado,1000);
   assert.equal(form.hitos[2].pago_contabilizado,2500.50);
+  assert.equal(form.hitos[0].bloqueado_por_factura,true);
+  assert.equal(form.hitos[3].bloqueado_por_factura,false);
   assert.equal(f.calls.ledger,1);
   assert.equal(f.calls.ns,0);
 });
