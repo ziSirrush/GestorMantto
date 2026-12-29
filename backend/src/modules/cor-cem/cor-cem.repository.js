@@ -48,11 +48,11 @@ async function list(c,id,before,limit){return q(c,`SELECT ${metadata} FROM cor_c
 async function revision(c,id,n){return (await q(c,`SELECT ${metadata},id_version_corte,id_perfil,id_asignacion,hash_snapshot,
   CAST(datos_cotizacion_snapshot_json AS CHAR) AS quote_json,CAST(equipos_snapshot_json AS CHAR) AS equipos_json,
   CAST(datos_entrada_json AS CHAR) AS entrada_json,CAST(resultados_json AS CHAR) AS resultados_json,
-  CAST(desglose_json AS CHAR) AS desglose_json,plantilla_pdf_ref
+  CAST(desglose_json AS CHAR) AS desglose_json,CAST(importacion_meta_json AS CHAR) AS importacion_json,plantilla_pdf_ref
   FROM cor_cem_cotizaciones WHERE id_cotizacion=? AND numero_revision=? AND activo=1`,[id,n]))[0];}
 async function maxRevision(c,id){return (await q(c,'SELECT MAX(numero_revision) AS n FROM cor_cem_cotizaciones WHERE id_cotizacion=?',[id]))[0].n;}
 async function insertRevision(c,r){
-  const fields=['id_cotizacion','numero_revision','numero_revision_base','id_asesor','id_perfil','id_asignacion','id_version_corte','estado','origen_captura','fecha_calculo','datos_cotizacion_snapshot_json','equipos_snapshot_json','datos_entrada_json','configuracion_efectiva_json','formulas_efectivas_json','resultados_json','desglose_json','plantilla_pdf_ref','hash_snapshot','creado_por','motivo_revision'];
+  const fields=['id_cotizacion','numero_revision','numero_revision_base','id_asesor','id_perfil','id_asignacion','id_version_corte','estado','origen_captura','importacion_meta_json','fecha_calculo','datos_cotizacion_snapshot_json','equipos_snapshot_json','datos_entrada_json','configuracion_efectiva_json','formulas_efectivas_json','resultados_json','desglose_json','plantilla_pdf_ref','hash_snapshot','creado_por','motivo_revision'];
   return (await q(c,`INSERT INTO cor_cem_cotizaciones (${fields.join(',')}) VALUES (${fields.map(()=>'?').join(',')})`,fields.map(k=>r[k]))).insertId;
 }
 async function audit(c,{version=null,actor,entity,record=null,action,after=null,reason=null}){return q(c,'INSERT INTO cor_cem_auditoria (id_version,id_usuario,entidad,id_registro,accion,despues_json,motivo) VALUES (?,?,?,?,?,?,?)',[version,actor,entity,record,action,after===null?null:JSON.stringify(after),reason]);}

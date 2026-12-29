@@ -2,6 +2,7 @@
 const M=require('./cor-cem.model');
 const {compile}=require('./cor-cem.engine');
 const R=require('./cor-cem.repository');
+const China=require('./cor-cem.china');
 const {makePdf}=require('./cor-cem.pdf');
 const {fail,id,rev,record,json,hash}=M;
 const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
@@ -22,6 +23,7 @@ function displayRevision(cfg,r,detail=false){
     entradas:Object.fromEntries(Object.entries(inputs.entradas||{}).filter(([k,v])=>visibleInput(cfg,k,v))),
     partidas:cfg.rules('PARTIDA_APLICA').visible&&cfg.rules('PARTIDA_APLICA').use?(inputs.partidas||[]).map(p=>({fila:p.fila,aplica:p.aplica,...(visibleInput(cfg,'PISOS',p.pisos)?{pisos:p.pisos}:{}),...(visibleInput(cfg,'CAPACIDAD',p.capacidad)?{capacidad:p.capacidad}:{})})):[],
     resultados:filterResults(cfg,json(r.resultados_json))};
+  if(r.importacion_json!=null)safe.importacion=China.summary(r.importacion_json,cfg);
   if(detail)safe.desglose=(json(r.desglose_json)||[]).filter(d=>cfg.rules(d.codigo).visible&&cfg.rules(d.codigo).use);
   return safe;
 }
@@ -55,11 +57,19 @@ function createService({db,repo=R,ventasRepository,visibility}){
       const a=await access(c,ctx,qid),cfg=await configured(c,a),q=await snapshot(c,a);
       return {cotizacion:q,perfil:{codigo:a.p.codigo,nombre:a.p.nombre},version:cfg.version,...cfg.catalogView()};
     }),
-    calculate:(ctx,qid,body)=>tx(async c=>{
-      const a=await access(c,ctx,qid,true),cfg=await configured(c,a);
-      const calc=M.calculate(cfg,await snapshot(c,a),body);
-      return viewCalculation(cfg,calc);
-    }),
+    calculate:async(ctx,qid,body)=>{
+      const request=China.readRequest(body);
+      return tx(async c=>{
+        const a=await access(c,ctx,qid,true),q=await snapshot(c,a);
+        const base=request.source===null&&request.payload.numero_revision_base!=null?await getRevision(c,a,request.payload.numero_revision_base):null;
+        const source=request.source??China.inherited(base?.importacion_json);
+        China.checkQuote(q,source);
+        const cfg=await configured(c,a);
+        const prepared=China.prepare(cfg,q,request.payload,source,{fromBase:!!base&&!!source,baseInputs:base?json(base.entrada_json)?.entradas:null,basePartidas:base?json(base.entrada_json)?.partidas:null});
+        const calc=M.calculate(cfg,q,prepared.payload),origin=China.finish(prepared,calc);
+        return {...viewCalculation(cfg,calc),origen_captura:origin.origen,...(origin.meta?{importacion:China.summary(origin.meta,cfg)}:{})};
+      });
+    },
     history:(ctx,qid,query={})=>tx(async c=>{
       const a=await access(c,ctx,qid);
       const limit=query.limit===undefined?30:id(query.limit);if(limit>100)fail(400,'CEM_LIMITE','Máximo 100 revisiones.');
@@ -70,24 +80,32 @@ function createService({db,repo=R,ventasRepository,visibility}){
       const a=await access(c,ctx,qid),cfg=await configured(c,a);
       return displayRevision(cfg,await getRevision(c,a,n),detail);
     }),
-    save:(ctx,qid,body)=>tx(async c=>{
-      // Lock the parent quote before selecting the next revision number.
-      const a=await access(c,ctx,qid,true,true),cfg=await configured(c,a),q=await snapshot(c,a);
-      if(!record(body))fail(400,'CEM_ENTRADA_INVALIDA','Solicitud inválida.');
-      const max=await repo.maxRevision(c,a.qid),n=max===null?0:Number(max)+1;
-      if(n>4294967295)fail(409,'CEM_REV_LIMITE','Límite de revisiones.');
-      const base=body.numero_revision_base==null?null:rev(body.numero_revision_base);
-      if((n===0&&base!==null)||(n>0&&(base===null||base>=n)))fail(409,'CEM_REV_BASE_REQUERIDA','Selecciona la revisión de origen.');
-      if(base!==null)await getRevision(c,a,base);
-      const reason=text(body.motivo_revision,500,n>0);
-      const calc=M.calculate(cfg,q,body);
-      const estado=calc.listo?'CALCULADA':'BORRADOR';
-      const content={quote:q,equipos:calc.equipos,entrada:calc.datos_entrada,config:calc.configuracion,formulas:calc.formulas,resultados:calc.resultados,desglose:calc.desglose};
-      const saved={id_cotizacion:a.qid,numero_revision:n,numero_revision_base:base,id_asesor:a.effective,id_perfil:a.p.id_perfil,id_asignacion:a.p.id_asignacion,id_version_corte:cfg.version.id_version,estado,origen_captura:'MANUAL',fecha_calculo:calc.listo?a.at:null,datos_cotizacion_snapshot_json:JSON.stringify(content.quote),equipos_snapshot_json:JSON.stringify(content.equipos),datos_entrada_json:JSON.stringify(content.entrada),configuracion_efectiva_json:JSON.stringify(content.config),formulas_efectivas_json:JSON.stringify(content.formulas),resultados_json:JSON.stringify(content.resultados),desglose_json:JSON.stringify(content.desglose),plantilla_pdf_ref:'CEM_RESUMEN_PRELIMINAR_V1',hash_snapshot:hash(JSON.parse(JSON.stringify(content))),creado_por:a.actor,motivo_revision:reason};
-      const cem=await repo.insertRevision(c,saved);
-      await repo.audit(c,{version:saved.id_version_corte,actor:a.actor,entity:'cor_cem_cotizaciones',record:cem,action:'NUEVA_REVISION',after:{id_cotizacion:a.qid,numero_revision:n,hash_snapshot:saved.hash_snapshot},reason});
-      return {id_cem:cem,numero_revision:n,nombre_revision:n===0?'ORIGINAL':'Rev'+n,estado,...viewCalculation(cfg,calc)};
-    }),
+    save:async(ctx,qid,body,requireImport=false)=>{
+      // Reject an incompatible import before loading CEM data or taking a lock.
+      const request=China.readRequest(body,requireImport);
+      return tx(async c=>{
+        // Lock the parent quote before selecting the next revision number.
+        const a=await access(c,ctx,qid,true,true),q=await snapshot(c,a);
+        const input=request.payload;
+        const max=await repo.maxRevision(c,a.qid),n=max===null?0:Number(max)+1;
+        if(n>4294967295)fail(409,'CEM_REV_LIMITE','Límite de revisiones.');
+        const base=input.numero_revision_base==null?null:rev(input.numero_revision_base);
+        if((n===0&&base!==null)||(n>0&&(base===null||base>=n)))fail(409,'CEM_REV_BASE_REQUERIDA','Selecciona la revisión de origen.');
+        const previous=base!==null?await getRevision(c,a,base):null;
+        const reason=text(input.motivo_revision,500,n>0);
+        const source=request.source??China.inherited(previous?.importacion_json);
+        China.checkQuote(q,source);
+        const cfg=await configured(c,a);
+        const prepared=China.prepare(cfg,q,input,source,{fromBase:!request.source&&!!source,baseInputs:previous?json(previous.entrada_json)?.entradas:null,basePartidas:previous?json(previous.entrada_json)?.partidas:null});
+        const calc=M.calculate(cfg,q,prepared.payload),origin=China.finish(prepared,calc);
+        const estado=calc.listo?'CALCULADA':'BORRADOR';
+        const content={quote:q,equipos:calc.equipos,entrada:calc.datos_entrada,config:calc.configuracion,formulas:calc.formulas,resultados:calc.resultados,desglose:calc.desglose,...(origin.meta?{importacion:origin.meta}:{})};
+        const saved={id_cotizacion:a.qid,numero_revision:n,numero_revision_base:base,id_asesor:a.effective,id_perfil:a.p.id_perfil,id_asignacion:a.p.id_asignacion,id_version_corte:cfg.version.id_version,estado,origen_captura:origin.origen,importacion_meta_json:origin.meta?JSON.stringify(origin.meta):null,fecha_calculo:calc.listo?a.at:null,datos_cotizacion_snapshot_json:JSON.stringify(content.quote),equipos_snapshot_json:JSON.stringify(content.equipos),datos_entrada_json:JSON.stringify(content.entrada),configuracion_efectiva_json:JSON.stringify(content.config),formulas_efectivas_json:JSON.stringify(content.formulas),resultados_json:JSON.stringify(content.resultados),desglose_json:JSON.stringify(content.desglose),plantilla_pdf_ref:'CEM_RESUMEN_PRELIMINAR_V1',hash_snapshot:hash(JSON.parse(JSON.stringify(content))),creado_por:a.actor,motivo_revision:reason};
+        const cem=await repo.insertRevision(c,saved);
+        await repo.audit(c,{version:saved.id_version_corte,actor:a.actor,entity:'cor_cem_cotizaciones',record:cem,action:'NUEVA_REVISION',after:{id_cotizacion:a.qid,numero_revision:n,hash_snapshot:saved.hash_snapshot,origen_captura:origin.origen},reason});
+        return {id_cem:cem,numero_revision:n,nombre_revision:n===0?'ORIGINAL':'Rev'+n,estado,origen_captura:origin.origen,...viewCalculation(cfg,calc),...(origin.meta?{importacion:China.summary(origin.meta,cfg)}:{})};
+      });
+    },
     pdf:(ctx,qid,n)=>tx(async c=>{
       const a=await access(c,ctx,qid,true),cfg=await configured(c,a),r=await getRevision(c,a,n);
       if(r.estado!=='CALCULADA')fail(409,'CEM_PDF_NO_DISPONIBLE','Solo se exportan revisiones calculadas.');
