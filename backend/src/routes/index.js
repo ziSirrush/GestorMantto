@@ -35,6 +35,7 @@ const instalacionesProgramacionPersonalRoutes = require('../modules/instalacione
 const ventasDashboardRoutes = require('../modules/ventas-dashboard/ventas-dashboard.routes');
 const ventasFotosMapaRoutes = require('../modules/ventas-fotos-mapa/ventas-fotos-mapa.routes');
 const ventasCotizacionesRoutes = require('../modules/ventas-cotizaciones/ventas-cotizaciones.routes');
+const corCemRoutes = require('../modules/cor-cem/cor-cem.routes');
 const ventasCotizacionesHistorialRoutes = require('../modules/ventas-cotizaciones-historial/ventas-cotizaciones-historial.routes');
 const ventasClientesRoutes = require('../modules/ventas-clientes/ventas-clientes.routes');
 const ventasClientesContactosRoutes = require('../modules/ventas-clientes-contactos/ventas-clientes-contactos.routes');
@@ -107,6 +108,7 @@ router.use('/ventas', ventasDashboardRoutes);
 router.use('/ventas', ventasFotosMapaRoutes);
 router.use('/ventas', ventasCotizacionesHistorialRoutes);
 router.use('/ventas', ventasCotizacionesRoutes);
+router.use('/ventas', corCemRoutes);
 router.use('/ventas', ventasClientesRoutes);
 router.use('/ventas', ventasClientesContactosRoutes);
 router.use('/ventas', ventasProspeccionRoutes);
