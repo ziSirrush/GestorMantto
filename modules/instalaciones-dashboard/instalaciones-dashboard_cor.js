@@ -1,7 +1,7 @@
 (function(){
   'use strict';
 
-  const VERSION_COR = '20261215-dashboard-junta-scroll-v001-20261221-dashboard-edicion-masiva-v001';
+  const VERSION_COR = '20261215-dashboard-junta-scroll-v001-20261221-dashboard-edicion-masiva-v001-20261231-dashboard-fabricacion-pendiente-v001';
   const API_BASE = (window.MANTTO_API_BASE || 'http://localhost:3001').replace(/\/$/, '');
   const AFL_CODE_COR = 'AFL';
   const AJUSTE_STATUS_COR = '06-A';
