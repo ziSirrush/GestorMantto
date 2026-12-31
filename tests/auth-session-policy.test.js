@@ -73,7 +73,9 @@ async function testBackendPolicy() {
   const regularPayload = jwt.verify(regularToken, secret);
 
   assert.strictEqual(controllerPolicy.MAX_SESSION_SECONDS, 12 * 60 * 60);
-  assert.strictEqual(regularPayload.exp - regularPayload.iat, 12 * 60 * 60);
+  // exp se calcula antes de firmar e iat lo fija jwt.sign: si cruza un segundo entre ambos,
+  // la diferencia es 12 h - 1 s. La vigencia real sigue siendo de 12 h.
+  assert.ok(Math.abs((regularPayload.exp - regularPayload.iat) - 12 * 60 * 60) <= 1);
   assert.strictEqual(
     regularPayload.session_absolute_expires_at,
     Math.floor(absoluteExpiresAt.getTime() / 1000)
