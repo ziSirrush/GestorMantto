@@ -15,7 +15,7 @@ function fixture(options={}) {
   const calls = [];
   const data = [
     {id_ins_fl:11, activo:1, estatus:'04-M', supervisor_fl:'AA', referencia_sitio:'E1', evaluacion_subcontrato:'Pendiente'},
-    {id_ins_fl:12, activo:1, estatus:'04-M', supervisor_fl:'AA', referencia_sitio:'E2', evaluacion_subcontrato:'Lista'},
+    {id_ins_fl:12, activo:1, estatus:'04-M', supervisor_fl:'AA', referencia_sitio:'E2', evaluacion_subcontrato:'2026-12-31'},
     {id_ins_fl:13, activo:1, estatus:'04-M', supervisor_fl:'BB', referencia_sitio:'E3', evaluacion_subcontrato:''}
   ];
   if(options.patch) Object.assign(data[2],options.patch);
@@ -56,15 +56,15 @@ function fixture(options={}) {
   vm.runInNewContext(src,context);
   const service=context.module.exports;
   return {calls,data, audit:()=>persistedAudit, run:(body={},scope=()=>true,req={originalUrl:'/bulk'})=>service.updateBulkEdit_cor(req,1,{
-    modo_junta:true,seccion:'04-M',campo:'evaluacion_subcontrato',valor:'Lista',
-    equipos:[{id_ins_fl:11,valor_anterior:'Pendiente'},{id_ins_fl:12,valor_anterior:'Lista'},{id_ins_fl:13,valor_anterior:''}],...body
+    modo_junta:true,seccion:'04-M',campo:'evaluacion_subcontrato',valor:'2026-12-31',
+    equipos:[{id_ins_fl:11,valor_anterior:'Pendiente'},{id_ins_fl:12,valor_anterior:'2026-12-31'},{id_ins_fl:13,valor_anterior:''}],...body
   },scope)};
 }
 
 test('lote usa un bloqueo, un UPDATE y una lectura, audita sólo cambios',async()=>{
   const f=fixture();const r=await f.run();
   assert.equal(r.changed,2);assert.equal(r.unchanged,1);assert.equal(r.rows.length,3);
-  assert.deepEqual(f.data.map(row=>row.evaluacion_subcontrato),['Lista','Lista','Lista']);
+  assert.deepEqual(f.data.map(row=>row.evaluacion_subcontrato),['2026-12-31','2026-12-31','2026-12-31']);
   assert.deepEqual(f.calls.slice(0,8),['rules','begin','lock','update','read','audit','audit','commit']);
   assert.equal(f.audit().length,2);assert.equal(f.audit()[0].detalle_json.source,'instalaciones-dashboard-modo-junta-masivo');
   assert.ok(f.calls.indexOf('release')<f.calls.indexOf('int9-adjust'));
@@ -99,7 +99,7 @@ test('rechaza campos calculados, duplicados, modo normal, visor y valor faltante
   }
 });
 test('sin cambios no ejecuta UPDATE, auditoría ni conciliación',async()=>{
-  const f=fixture();const r=await f.run({equipos:[{id_ins_fl:12,valor_anterior:'Lista'}]});
+  const f=fixture();const r=await f.run({equipos:[{id_ins_fl:12,valor_anterior:'2026-12-31'}]});
   assert.equal(r.changed,0);assert.deepEqual(f.calls,['rules','begin','lock','commit','release']);
 });
 test('conciliación pendiente se informa después del commit',async()=>{
@@ -112,7 +112,7 @@ test('no devuelve datos que salieron del alcance tras cambiar supervisor',async(
 });
 test('la columna nueva se encuentra en ambos SELECT y sólo en 04-M',()=>{
   assert.equal((repoSrc.match(/f\.evaluacion_subcontrato,/g)||[]).length,2);
-  assert.match(front,/\['Liberado por Ajuste','fecha_liberacion_ajuste','texto'\],\s*\['Evaluación Subcontrato','evaluacion_subcontrato','comentario'\]/);
+  assert.match(front,/\['Liberado por Ajuste','fecha_liberacion_ajuste','texto'\],\s*\['Evaluación Subcontrato','evaluacion_subcontrato','fecha_pendiente'\]/);
 });
 test('guardado masivo aplica resultado local sin recargar reporte',()=>{
   const save=front.slice(front.indexOf('async function saveBulk_cor()'),front.indexOf('function bindBulk_cor()'));

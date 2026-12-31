@@ -213,6 +213,20 @@ async function personalCatalog_cor(req,res,next){
   }catch(error){return sendKnownError_cor(error,res,next);}
 }
 
+// Valores de Estatus de producción: mismo origen que el filtro de Administración.
+async function productionCatalog_cor(req,res,next){
+  try{
+    if(req.viewerContext?.active)throw scopeError_cor('El Visor de usuarios es de solo lectura.','VIEWER_READ_ONLY');
+    if(String(req.query?.modo_junta)!=='1')throw scopeError_cor('El catálogo de edición solo está disponible en Modo Junta.');
+    if(!supervisorValues_cor(req.query?.supervisores).length &&
+        String(req.query?.filtro_especial||'').trim().toUpperCase()!=='AFL')
+      throw scopeError_cor('Selecciona un supervisor para consultar el catálogo.');
+    await validateDashboardQueryScope_cor(req);
+    const estatus_produccion=await service.productionStatusCatalog_cor();
+    return res.json({ok:true,source:'aiven',estatus_produccion});
+  }catch(error){return sendKnownError_cor(error,res,next);}
+}
+
 async function assertRowInInformationScope_cor(req, idInsFl) {
   const identity = await scopeIdentity_cor(req);
   if (identity.all) return;
@@ -276,6 +290,7 @@ module.exports = {
   summary_cor,
   report_cor,
   personalCatalog_cor,
+  productionCatalog_cor,
   updateCell_cor,
   updateBulk_cor
 };

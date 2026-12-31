@@ -23,22 +23,26 @@
   const DASHBOARD_CONFIG_KEY_PREFIX_COR = 'mantto:instalaciones-dashboard:config:v1:';
   const QUICK_EDIT_FIELDS_COR = Object.freeze({
     '01-SUS': Object.freeze({
-      estatus:{ label:'Estatus', type:'select' }
+      estatus:{ label:'Estatus', type:'select' },
+      estatus_produccion:{ label:'Fabricación', type:'produccion' }
     }),
     '02-OC': Object.freeze({
       estatus:{ label:'Estatus', type:'select' },
+      estatus_produccion:{ label:'Fabricación', type:'produccion' },
       fecha_posible_recepcion_cubo:{ label:'Posible recepción de cubo', type:'date' },
       comentarios_fl:{ label:'Comentario', type:'textarea' }
     }),
     '03-PM': Object.freeze({
       estatus:{ label:'Estatus', type:'select' },
+      estatus_produccion:{ label:'Fabricación', type:'produccion' },
       fecha_posible_recepcion_cubo:{ label:'Posible recepción de cubo', type:'date' },
       comentarios_fl:{ label:'Comentario', type:'textarea' }
     }),
     '04-M': Object.freeze({
       estatus:{ label:'Estatus', type:'select' },
       subcontratista:{ label:'Subcontratista', type:'personal', field:'subcontratista' },
-      comentarios_fl:{ label:'Comentario', type:'textarea' }
+      comentarios_fl:{ label:'Comentario', type:'textarea' },
+      evaluacion_subcontrato:{ label:'Evaluación Subcontrato', type:'fecha_pendiente' }
     }),
     '05-PA': Object.freeze({
       estatus:{ label:'Estatus', type:'select' },
@@ -91,7 +95,7 @@
     '04-M': Object.freeze([
       ['Minuta Revisión de Ajuste','fecha_minuta_revision_ajuste','fecha'],
       ['Liberado por Ajuste','fecha_liberacion_ajuste','texto'],
-      ['Evaluación Subcontrato','evaluacion_subcontrato','comentario']
+      ['Evaluación Subcontrato','evaluacion_subcontrato','fecha_pendiente']
     ]),
     '05-PA': Object.freeze([
       ['No. Pisos','numero_pisos','texto'],
@@ -881,8 +885,91 @@
     }
   }
 
+  // Estatus de producción: valores del filtro de Administración; "Sin asignar" = vacío.
+  function productionOptions_cor(list, current){
+    const value = raw(current);
+    const items = Array.isArray(list) ? list.slice() : [];
+    if(value && !items.some(item => item.value === value)) items.push({ value:value, label:value });
+    return '<option value="">Sin asignar</option>' + items.map(item =>
+      '<option value="' + esc(item.value) + '"' + (item.value === value ? ' selected' : '') + '>' + esc(item.label) + '</option>'
+    ).join('');
+  }
+
+  async function loadProductionCatalog_cor(){
+    if(state.productionCatalog) return state.productionCatalog;
+    if(state.productionCatalogPromise) return state.productionCatalogPromise;
+    const pending = fetchJson_cor('/api/instalaciones/dashboard/catalogos-edicion/estatus-produccion?' + queryParams_cor(false).toString()).then(data => {
+      if(!Array.isArray(data && data.estatus_produccion)) throw new Error('Catálogo de estatus de producción no disponible.');
+      state.productionCatalog = data.estatus_produccion;
+      return state.productionCatalog;
+    });
+    state.productionCatalogPromise = pending;
+    try{ return await pending; }finally{
+      if(state.productionCatalogPromise === pending) state.productionCatalogPromise = null;
+    }
+  }
+
+  async function populateProductionEditor_cor(context){
+    const stillCurrent = () => state.editor === context && state.report === context.reportRef &&
+      context.cell.isConnected && hasPermission_cor('reporte_editar');
+    try{
+      const list = await loadProductionCatalog_cor();
+      if(!stillCurrent()) return;
+      const editor = $('idb-cor-cell-editor');
+      const control = $('idb-cor-cell-editor-control');
+      const save = editor && editor.querySelector('[data-idb-cor-editor-save]');
+      const note = editor && editor.querySelector('[data-idb-cor-editor-note]');
+      if(!control || !save) return;
+      control.innerHTML = productionOptions_cor(list, context.previousValue);
+      control.disabled = false;
+      control.removeAttribute('aria-busy');
+      save.disabled = false;
+      if(note) note.textContent = 'Selecciona un estatus. "Sin asignar" deja el campo vacío.';
+      control.focus();
+      positionCellEditor_cor();
+    }catch(error){
+      if(!stillCurrent()) return;
+      const editor = $('idb-cor-cell-editor');
+      const note = editor && editor.querySelector('[data-idb-cor-editor-note]');
+      const control = $('idb-cor-cell-editor-control');
+      if(control) control.removeAttribute('aria-busy');
+      if(note) note.textContent = error.message || 'No se pudo cargar el catálogo de estatus.';
+      setStatus_cor('Catálogo de estatus de producción no disponible; no se modificó el equipo.');
+      positionCellEditor_cor();
+    }
+  }
+
+  // Evaluación de Subcontrato: fecha + casilla Pendiente. Pendiente solo desactiva el calendario;
+  // no cambia el dato guardado. Un valor que no es fecha ISO se muestra con Pendiente marcado.
+  function pendienteFechaParts_cor(value){
+    const text = raw(value);
+    if(!text) return { date:'', pendiente:false };
+    if(/^\d{4}-\d{2}-\d{2}$/.test(text)) return { date:text, pendiente:false };
+    return { date:'', pendiente:true };
+  }
+
+  function bindPendienteFecha_cor(root, onChange){
+    const check = root && root.querySelector('[data-idb-pendiente-check]');
+    const date = root && root.querySelector('input[type="date"]');
+    if(!check || !date) return;
+    check.addEventListener('change', () => {
+      date.disabled = check.checked;
+      if(onChange) onChange(check.checked);
+    });
+  }
+
   function editorControl_cor(config, value){
     const current = raw(value);
+    if(config.type === 'produccion'){
+      return '<select id="idb-cor-cell-editor-control" class="idb-cor-cell-editor-control" disabled aria-busy="true"><option selected disabled>' + esc('Consultando estatus...') + '</option></select>';
+    }
+    if(config.type === 'fecha_pendiente'){
+      const parts = pendienteFechaParts_cor(value);
+      return '<div class="idb-cor-pendiente-fecha">' +
+        '<input id="idb-cor-cell-editor-control" class="idb-cor-cell-editor-control" type="date" value="' + esc(parts.date) + '"' + (parts.pendiente ? ' disabled' : '') + '>' +
+        '<label class="idb-cor-pendiente-check"><input type="checkbox" data-idb-pendiente-check' + (parts.pendiente ? ' checked' : '') + '> Pendiente</label>' +
+        '</div>';
+    }
     if(config.type === 'personal'){
       const shared=window.ManttoInstalacionesPersonalSelectores_cor;
       const options=shared?shared.personalOptions_cor(config.field,state.personalCatalog,value,esc):
@@ -951,6 +1038,7 @@
     const config = quickEditConfig_cor(sectionCode, field);
     if(!config) return;
     const personal=config.type==='personal';
+    const production=config.type==='produccion';
     if(personal&&!personalEditorAllowed_cor())return;
     const rows = Array.isArray(state.report && state.report.rows) ? state.report.rows : [];
     const row = rows.find(item => raw(item.id_ins_fl) === rowId);
@@ -973,17 +1061,19 @@
       '<div class="idb-cor-cell-editor-context"><span>' + esc(row.referencia_sitio || 'Equipo') + '</span><small>' + esc(row.proyecto || '') + '</small></div>' +
       '<label class="idb-cor-cell-editor-label"><span>Valor</span>' + editorControl_cor(config, row[field]) + '</label>' +
       '<div class="idb-cor-cell-editor-note" data-idb-cor-editor-note>' +
-        (personal?'Consultando catálogo de personal...':'El cambio sobrescribirá únicamente esta celda.') + '</div>' +
+        (personal?'Consultando catálogo de personal...':production?'Consultando estatus de producción...':'El cambio sobrescribirá únicamente esta celda.') + '</div>' +
       '<div class="idb-cor-cell-editor-actions"><button type="button" class="idb-cor-cell-editor-cancel" data-idb-cor-editor-close>Cancelar</button>' +
       '<button type="button" class="idb-cor-cell-editor-save" data-idb-cor-editor-save'+
-        (personal?' disabled':'')+'>Guardar</button></div>';
+        ((personal||production)?' disabled':'')+'>Guardar</button></div>';
     document.body.appendChild(editor);
 
     editor.querySelectorAll('[data-idb-cor-editor-close]').forEach(button => button.addEventListener('click', closeCellEditor_cor));
     editor.querySelector('[data-idb-cor-editor-save]')?.addEventListener('click', () => saveCellEditor_cor());
+    bindPendienteFecha_cor(editor, null);
     positionCellEditor_cor();
     const control = $('idb-cor-cell-editor-control');
     if(personal)void populatePersonalEditor_cor(state.editor,config);
+    else if(production)void populateProductionEditor_cor(state.editor);
     else if(control)window.setTimeout(() => control.focus(), 0);
     setStatus_cor('Edición rápida · ' + sectionCode + ' · ' + raw(row.referencia_sitio) + ' · ' + config.label + '.');
   }
@@ -1041,6 +1131,13 @@
     const save = editor && editor.querySelector('[data-idb-cor-editor-save]');
     const cancel = editor && editor.querySelector('.idb-cor-cell-editor-cancel');
     const note = editor && editor.querySelector('[data-idb-cor-editor-note]');
+    // Pendiente marcado no modifica el dato: se cierra sin enviar nada.
+    if(editor && quickEditConfig_cor(context.sectionCode, context.field)?.type === 'fecha_pendiente' &&
+       editor.querySelector('[data-idb-pendiente-check]')?.checked){
+      closeCellEditor_cor();
+      setStatus_cor('Sin cambios · Pendiente no modifica el dato guardado.');
+      return;
+    }
     if(!editor || !control || !save || control.disabled || save.disabled) return;
 
     let value=control.value;
@@ -1201,6 +1298,16 @@
         control.removeAttribute('aria-busy');
       }catch(error){if(state.bulk===ctx&&control?.isConnected)bulkMessage_cor(error.message);}
     }
+    if(config.type==='produccion'){
+      try{
+        const list=await loadProductionCatalog_cor();
+        if(state.bulk!==ctx || !control?.isConnected)return;
+        control.innerHTML=productionOptions_cor(list,'');
+        control.disabled=false;
+        control.removeAttribute('aria-busy');
+      }catch(error){if(state.bulk===ctx&&control?.isConnected)bulkMessage_cor(error.message);}
+    }
+    if(config.type==='fecha_pendiente')bindPendienteFecha_cor(host,()=>updateBulkSelection_cor());
     updateBulkSelection_cor();
   }
 
@@ -1515,7 +1622,7 @@
   }
 
   function displayColumn_cor(value, type){
-    if(type === 'fecha') return formatDate_cor(value);
+    if(type === 'fecha' || type === 'fecha_pendiente') return formatDate_cor(value);
     if(type === 'pct') return formatPct_cor(value);
     return raw(value) || '—';
   }

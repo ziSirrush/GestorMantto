@@ -476,7 +476,19 @@ async function updateProjectBatch_cor({ projectKey, ids, scope, changes, expecte
   }
 }
 
+// Mismo origen de valores que el filtro de Estatus de producción (listBrowseFilters_cor).
+// Sin alcance por asesor: solo devuelve valores distintos, no datos de equipos.
+async function listProductionStatusValues_cor() {
+  const [rows] = await db.query(
+    `SELECT DISTINCT TRIM(f.estatus_produccion) AS value FROM ins_fl f
+     WHERE NULLIF(TRIM(f.estatus_produccion),'') IS NOT NULL
+     ORDER BY value ASC LIMIT 251`
+  );
+  return rows.slice(0,250).map(row => row.value);
+}
+
 module.exports = {
+  listProductionStatusValues_cor,
   scopeClause_cor,
   comparable_cor,
   searchRecords_cor,

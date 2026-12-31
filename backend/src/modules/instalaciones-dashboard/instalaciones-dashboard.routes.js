@@ -118,6 +118,20 @@ router.get(
   controller.personalCatalog_cor
 );
 
+// Valores del filtro de Estatus de producción; solo lectura para el editor de Modo Junta.
+router.get(
+  '/dashboard/catalogos-edicion/estatus-produccion',
+  requireAuth,
+  requireAccess_cor,
+  requireSupervisorView_cor,
+  requireSupervisorFilter_cor,
+  requireReportSelectorView_cor,
+  requireReportSelector_cor,
+  requireReportList_cor,
+  requireReportEdit_cor,
+  controller.productionCatalog_cor
+);
+
 router.patch(
   '/dashboard/reporte/:id_ins_fl/celda',
   requireAuth,
