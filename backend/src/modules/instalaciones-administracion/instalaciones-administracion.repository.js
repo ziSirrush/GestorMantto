@@ -367,12 +367,7 @@ async function listBrowseFilters_cor({scope,canViewStatus,canViewProductionStatu
     estatus = rows.slice(0,250).map(row => row.value);
   }
   if (canViewProductionStatus) {
-    const [rows] = await db.query(
-      `SELECT DISTINCT TRIM(f.estatus_produccion) AS value FROM ins_fl f
-       WHERE NULLIF(TRIM(f.estatus_produccion),'') IS NOT NULL ${scoped.sql}
-       ORDER BY value ASC LIMIT 251`,scoped.params
-    );
-    estatusProduccion = rows.slice(0,250).map(row => row.value);
+    estatusProduccion = await listProductionStatusValues_cor(db,scope);
   }
   if (canViewSupervisor) {
     const [rows] = await db.query(
@@ -476,15 +471,16 @@ async function updateProjectBatch_cor({ projectKey, ids, scope, changes, expecte
   }
 }
 
-// Mismo origen de valores que el filtro de Estatus de producción (listBrowseFilters_cor).
-// Sin alcance por asesor: solo devuelve valores distintos, no datos de equipos.
-async function listProductionStatusValues_cor() {
-  const [rows] = await db.query(
+// Fuente única para el filtro, los catálogos de captura y su validación.
+// El filtro de consulta conserva su alcance; la captura usa solamente el catálogo de valores.
+async function listProductionStatusValues_cor(executor=db,scope={mode:'ALL'}) {
+  const scoped=scopeClause_cor(scope,'f');
+  const [rows] = await executor.query(
     `SELECT DISTINCT TRIM(f.estatus_produccion) AS value FROM ins_fl f
-     WHERE NULLIF(TRIM(f.estatus_produccion),'') IS NOT NULL
-     ORDER BY value ASC LIMIT 251`
+     WHERE NULLIF(TRIM(f.estatus_produccion),'') IS NOT NULL ${scoped.sql}
+     ORDER BY value ASC`,scoped.params
   );
-  return rows.slice(0,250).map(row => row.value);
+  return rows.map(row => row.value);
 }
 
 module.exports = {

@@ -644,21 +644,17 @@ function normalizeEvaluacionSubcontrato_cor(value) {
   throw makeError_cor(400, 'INSTALACIONES_DASHBOARD_VALUE_INVALID', 'Selecciona una fecha válida o deja Pendiente marcado.');
 }
 
-// Validación de Estatus de producción con la misma regla que Administración (cuatro códigos autorizados).
+// Validación de Estatus de producción contra el mismo catálogo dinámico que Administración.
 // Un valor sin cambio respecto al original no se valida, como en Administración.
-function assertProductionStatusValue_cor(value, originals) {
-  require('../instalaciones-administracion/instalaciones-administracion.estados.service')
-    .assertProductionStatus_cor({ estatus_produccion: value }, originals);
+async function assertProductionStatusValue_cor(executor, value, originals) {
+  await require('../instalaciones-administracion/instalaciones-administracion.estados.service')
+    .assertProductionStatus_cor(executor, { estatus_produccion: value }, originals);
 }
 
 async function productionStatusCatalog_cor() {
-  const repository = require('../instalaciones-administracion/instalaciones-administracion.repository');
   const estados = require('../instalaciones-administracion/instalaciones-administracion.estados.service');
-  const values = await repository.listProductionStatusValues_cor();
-  return values.map(value => ({
-    value,
-    label: Object.hasOwn(estados.PRODUCTION_STATUS_LABELS_COR, value) ? estados.PRODUCTION_STATUS_LABELS_COR[value] : value
-  }));
+  const values = await estados.listProductionStatusValues_cor(db);
+  return values.map(value => ({ value, label: value }));
 }
 
 function normalizeQuickEditValue_cor(field, value) {
@@ -771,7 +767,7 @@ async function updateQuickEdit_cor(req, userId, idInsFl, body = {}) {
       throw makeError_cor(409, 'INSTALACIONES_DASHBOARD_STALE_VALUE',
         'El campo cambió desde que abriste la edición. Actualiza la tabla antes de volver a intentar.');
     }
-    if (field === 'estatus_produccion') assertProductionStatusValue_cor(storedValue, [{ estatus_produccion: previousValue }]);
+    if (field === 'estatus_produccion') await assertProductionStatusValue_cor(connection, storedValue, [{ estatus_produccion: previousValue }]);
     if (previousValue === storedValue) {
       await connection.commit();
       return { changed: false, field, previous_value: previousValue, value: nextValue,
@@ -845,9 +841,6 @@ async function updateBulkEdit_cor(req, userId, body = {}, canAccessRow) {
   const ids = [...expected.keys()].sort((a,b) => a-b);
   const nextValue = normalizeQuickEditValue_cor(field, body.valor);
   const storedValue = nextValue == null ? '' : nextValue;
-  if (field === 'estatus_produccion') {
-    assertProductionStatusValue_cor(storedValue, [...expected.values()].map(value => ({ estatus_produccion: value })));
-  }
   if (['ajustador','subcontratista'].includes(field)) {
     const catalog = await require('../instalaciones-programacion-personal/instalaciones-programacion-personal.service').catalogoAsignacion_cor();
     const options = catalog[field];
@@ -876,6 +869,9 @@ async function updateBulkEdit_cor(req, userId, body = {}, canAccessRow) {
       if (previousValue !== storedValue) changes.push(row);
     }
 
+    if (field === 'estatus_produccion') {
+      await assertProductionStatusValue_cor(connection, storedValue, currentRows);
+    }
     const changedIds = changes.map(row => Number(row.id_ins_fl));
     if (changedIds.length) {
       const affected = await repository.updateReportFieldsBulk_cor(changedIds, field, nextValue, connection, allowed);

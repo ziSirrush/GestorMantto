@@ -99,7 +99,7 @@ test('Filtro producción: frontend conserva valores válidos, limpia revocados y
   qa.st.contextKey='NO_SESSION';qa.st.contract={groups:[{key:'proyecto',permissions:{can_view:true}}]};
   await qa.loadFilterOptions_cor();
   const production=nodes['iadm-cor-filter-production'];
-  assert.equal(production.disabled,false);assert.match(production.innerHTML,/Fabricación/);assert.match(production.innerHTML,/En Bodega/);
+  assert.equal(production.disabled,false);assert.match(production.innerHTML,/Fabricacion/);assert.match(production.innerHTML,/En Bodega/);
   production.value='En Bodega';nodes['iadm-cor-filter-status'].value='04-M';
   await qa.loadFilterOptions_cor();
   assert.equal(production.value,'En Bodega');

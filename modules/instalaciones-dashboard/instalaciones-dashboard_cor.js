@@ -1,7 +1,7 @@
 (function(){
   'use strict';
 
-  const VERSION_COR = '20261215-dashboard-junta-scroll-v001-20261221-dashboard-edicion-masiva-v001-20261231-dashboard-fabricacion-pendiente-v001';
+  const VERSION_COR = '20261215-dashboard-junta-scroll-v001-20261221-dashboard-edicion-masiva-v001-20261231-dashboard-fabricacion-pendiente-v001-20261231-produccion-dinamica-v002';
   const API_BASE = (window.MANTTO_API_BASE || 'http://localhost:3001').replace(/\/$/, '');
   const AFL_CODE_COR = 'AFL';
   const AJUSTE_STATUS_COR = '06-A';
@@ -156,6 +156,7 @@
     bulkPending:false,
     personalCatalog:null,
     personalCatalogPromise:null,
+    productionCatalogPromise:null,
     calendarMountRequest:0,
     calendarScopeKey:null
   };
@@ -830,7 +831,8 @@
   function clearPersonalCatalog_cor(){
     state.personalCatalog=null;
     state.personalCatalogPromise=null;
-    if(state.editor && ['ajustador','subcontratista'].includes(state.editor.field))closeCellEditor_cor();
+    state.productionCatalogPromise=null;
+    if(state.editor && ['ajustador','subcontratista','estatus_produccion'].includes(state.editor.field))closeCellEditor_cor();
   }
 
   async function loadPersonalCatalog_cor(){
@@ -889,19 +891,21 @@
   function productionOptions_cor(list, current){
     const value = raw(current);
     const items = Array.isArray(list) ? list.slice() : [];
-    if(value && !items.some(item => item.value === value)) items.push({ value:value, label:value });
-    return '<option value="">Sin asignar</option>' + items.map(item =>
+    const previous=value&&!items.some(item => item.value === value);
+    return '<option value="">Sin asignar</option>' +
+      (previous?'<option value="'+esc(value)+'" selected disabled>'+esc(value)+' (valor anterior)</option>':'') +
+      items.map(item =>
       '<option value="' + esc(item.value) + '"' + (item.value === value ? ' selected' : '') + '>' + esc(item.label) + '</option>'
     ).join('');
   }
 
   async function loadProductionCatalog_cor(){
-    if(state.productionCatalog) return state.productionCatalog;
+    if(!personalEditorAllowed_cor())throw new Error('Edición de producción no autorizada.');
     if(state.productionCatalogPromise) return state.productionCatalogPromise;
     const pending = fetchJson_cor('/api/instalaciones/dashboard/catalogos-edicion/estatus-produccion?' + queryParams_cor(false).toString()).then(data => {
+      if(state.productionCatalogPromise!==pending||!personalEditorAllowed_cor())throw new Error('El contexto de edición cambió.');
       if(!Array.isArray(data && data.estatus_produccion)) throw new Error('Catálogo de estatus de producción no disponible.');
-      state.productionCatalog = data.estatus_produccion;
-      return state.productionCatalog;
+      return data.estatus_produccion;
     });
     state.productionCatalogPromise = pending;
     try{ return await pending; }finally{

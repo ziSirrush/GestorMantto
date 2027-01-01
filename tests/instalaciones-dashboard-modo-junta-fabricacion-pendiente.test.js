@@ -10,13 +10,25 @@ const backend = path.join(root, 'backend/src/modules/instalaciones-dashboard');
 const src = fs.readFileSync(path.join(backend, 'instalaciones-dashboard.service.js'), 'utf8');
 const front = fs.readFileSync(path.join(root, 'modules/instalaciones-dashboard/instalaciones-dashboard_cor.js'), 'utf8');
 const policy = require('../backend/src/modules/instalaciones-administracion/instalaciones-administracion.field-policy');
-const estados = require('../backend/src/modules/instalaciones-administracion/instalaciones-administracion.estados.service');
+const adminDir=path.join(root,'backend/src/modules/instalaciones-administracion');
+const statesSrc=fs.readFileSync(path.join(adminDir,'instalaciones-administracion.estados.service.js'),'utf8');
+const adminRepoSrc=fs.readFileSync(path.join(adminDir,'instalaciones-administracion.repository.js'),'utf8');
+const rules=require('../backend/src/modules/instalaciones-administracion/instalaciones-administracion.auto-rules');
+const constants=require('../backend/src/modules/instalaciones-administracion/instalaciones-administracion.constants');
 
-function fixture(rows) {
+function fixture(rows, initialCatalog=['Fabricacion','En Bodega','En Sitio','En Transito','En Produccion','Liberando','Sin Produccion','En Aduana']) {
   const data = rows.map(row => ({ activo: 1, ...row }));
   const calls = [];
+  let catalog=initialCatalog.slice();
+  const query=async(sql,params)=>{
+    assert.match(sql,/SELECT DISTINCT TRIM\(f\.estatus_produccion\) AS value FROM ins_fl f/);
+    assert.deepEqual(params,[]);
+    calls.push('catalog');
+    return [catalog.map(value=>({value}))];
+  };
   let working;
   const conn = {
+    query,
     async beginTransaction() { calls.push('begin'); working = data.map(row => ({ ...row })); },
     async commit() { calls.push('commit'); data.splice(0, data.length, ...working); },
     async rollback() { calls.push('rollback'); },
@@ -24,6 +36,10 @@ function fixture(rows) {
   };
   const repo = {
     async getRulesDate_cor() { return { fecha_actual: '2026-12-31' }; },
+    async getReportRowById_cor(id) { const row=working.find(row=>row.id_ins_fl===id); return row?{...row}:null; },
+    async updateReportField_cor(id,field,value,connection,allowed) {
+      assert.equal(allowed.has(field),true);calls.push('update');working.find(row=>row.id_ins_fl===id)[field]=value;return 1;
+    },
     async getReportRowsByIds_cor(ids) { return working.filter(row => ids.includes(row.id_ins_fl)).map(row => ({ ...row })); },
     async updateReportFieldsBulk_cor(ids, field, value, connection, allowed) {
       assert.equal(allowed.has(field), true);
@@ -32,15 +48,29 @@ function fixture(rows) {
       return ids.length;
     }
   };
+  const db={query,getConnection:async()=>conn};
+  const adminRepo={exports:{}};
+  new Function('require','module',adminRepoSrc)(id=>{
+    if(id==='../../config/db')return db;
+    if(id==='./instalaciones-administracion.constants')return constants;
+    if(id==='./instalaciones-administracion.auto-rules')return rules;
+    throw Error(id);
+  },adminRepo);
+  const states={exports:{}};
+  new Function('require','module',statesSrc)(id=>{
+    if(id==='./instalaciones-administracion.repository')return adminRepo.exports;
+    if(id==='./instalaciones-administracion.auto-rules')return rules;
+    throw Error(id);
+  },states);
   const loaders = {
-    '../../config/db': { getConnection: async () => conn },
+    '../../config/db': db,
     '../../services/interactions/interactions.service': { recordFromRequest_gnral: async () => ({ id_interaccion: 1 }) },
     './instalaciones-dashboard.repository': repo,
     '../instalaciones-programacion-personal/instalaciones-programacion-personal.conciliacion.service': { notifySaved: async () => null },
     '../instalaciones-programacion-personal/instalaciones-programacion-personal.montadores.service': { notifySaved: async () => null },
     '../instalaciones-documentacion/instalaciones-documentacion.repository': {},
     '../instalaciones-administracion/instalaciones-administracion.field-policy': policy,
-    '../instalaciones-administracion/instalaciones-administracion.estados.service': estados
+    '../instalaciones-administracion/instalaciones-administracion.estados.service': states.exports
   };
   const context = {
     module: { exports: {} },
@@ -51,7 +81,7 @@ function fixture(rows) {
     console
   };
   vm.runInNewContext(src, context);
-  return { data, calls, service: context.module.exports };
+  return { data, calls, service: context.module.exports, setCatalog:values=>{catalog=values.slice();} };
 }
 
 const bulk = (campo, seccion, valor, equipos) => ({ modo_junta: true, seccion, campo, valor, equipos });
@@ -91,22 +121,41 @@ test('evaluación masiva: sin cambio real (fecha igual o NULL igual a vacío) no
   assert.ok(!f.calls.includes('update'));
 });
 
-test('estatus de producción masivo: misma regla de Administración y "Sin asignar" vacía el campo', async () => {
+test('estatus de producción masivo: acepta todos los valores del catálogo vigente, no texto inventado', async () => {
   const row = { id_ins_fl: 1, estatus: '01-SUS', supervisor_fl: 'AA', referencia_sitio: 'E1', estatus_produccion: 'Fabricacion' };
   const f = fixture([row]);
 
   await assert.rejects(f.service.updateBulkEdit_cor({}, 1,
-    bulk('estatus_produccion', '01-SUS', 'En Bodega', [{ id_ins_fl: 1, valor_anterior: 'Fabricacion' }]), noScope),
+    bulk('estatus_produccion', '01-SUS', 'NO EXISTE', [{ id_ins_fl: 1, valor_anterior: 'Fabricacion' }]), noScope),
     err => err.code === 'INSTALACIONES_ESTATUS_PRODUCCION_INVALIDO');
   assert.equal(f.data[0].estatus_produccion, 'Fabricacion');
 
   await f.service.updateBulkEdit_cor({}, 1,
-    bulk('estatus_produccion', '01-SUS', 'En Sitio', [{ id_ins_fl: 1, valor_anterior: 'Fabricacion' }]), noScope);
-  assert.equal(f.data[0].estatus_produccion, 'En Sitio');
+    bulk('estatus_produccion', '01-SUS', 'En Bodega', [{ id_ins_fl: 1, valor_anterior: 'Fabricacion' }]), noScope);
+  assert.equal(f.data[0].estatus_produccion, 'En Bodega');
 
+  const reads=f.calls.filter(x=>x==='catalog').length;
   await f.service.updateBulkEdit_cor({}, 1,
-    bulk('estatus_produccion', '01-SUS', '', [{ id_ins_fl: 1, valor_anterior: 'En Sitio' }]), noScope);
+    bulk('estatus_produccion', '01-SUS', '', [{ id_ins_fl: 1, valor_anterior: 'En Bodega' }]), noScope);
   assert.equal(f.data[0].estatus_produccion, '');
+  assert.equal(f.calls.filter(x=>x==='catalog').length,reads);
+});
+
+test('producción individual: la misma fuente permite nuevos valores y rechaza valores retirados',async()=>{
+  const f=fixture([{id_ins_fl:1,estatus:'02-OC',supervisor_fl:'AA',referencia_sitio:'E1',estatus_produccion:'Fabricacion'}]);
+  const body=(valor,valor_anterior)=>({modo_junta:true,campo:'estatus_produccion',valor,valor_anterior});
+  const before=await f.service.productionStatusCatalog_cor();
+  assert.equal(before.length,8);
+  assert.deepEqual(JSON.parse(JSON.stringify(before.find(x=>x.value==='En Aduana'))),{value:'En Aduana',label:'En Aduana'});
+  f.setCatalog(['Nuevo estatus de Aiven']);
+  assert.deepEqual(JSON.parse(JSON.stringify(await f.service.productionStatusCatalog_cor())),[{value:'Nuevo estatus de Aiven',label:'Nuevo estatus de Aiven'}]);
+  await assert.rejects(f.service.updateQuickEdit_cor({},1,1,body('En Aduana','Fabricacion')),{code:'INSTALACIONES_ESTATUS_PRODUCCION_INVALIDO'});
+  assert.equal(f.data[0].estatus_produccion,'Fabricacion');
+  await f.service.updateQuickEdit_cor({},1,1,body('Nuevo estatus de Aiven','Fabricacion'));
+  assert.equal(f.data[0].estatus_produccion,'Nuevo estatus de Aiven');
+  f.setCatalog([]);
+  await f.service.updateQuickEdit_cor({},1,1,body('Nuevo estatus de Aiven','Nuevo estatus de Aiven'));
+  assert.equal(f.data[0].estatus_produccion,'Nuevo estatus de Aiven');
 });
 
 test('el campo de producción solo se permite en las secciones que lo muestran en Modo Junta', async () => {
@@ -121,7 +170,8 @@ test('catálogo de producción: origen del filtro de Administración, sin alcanc
   const repoSrc = fs.readFileSync(path.join(root, 'backend/src/modules/instalaciones-administracion/instalaciones-administracion.repository.js'), 'utf8');
   const fn = repoSrc.slice(repoSrc.indexOf('async function listProductionStatusValues_cor('), repoSrc.indexOf('module.exports = {'));
   assert.match(fn, /SELECT DISTINCT TRIM\(f\.estatus_produccion\) AS value FROM ins_fl f/);
-  assert.doesNotMatch(fn, /scopeClause_cor|advisorIds/);
+  assert.match(fn, /scope=\{mode:'ALL'\}/);
+  assert.match(repoSrc,/estatusProduccion = await listProductionStatusValues_cor\(db,scope\)/);
 });
 
 test('cliente: Pendiente marcado cuando el valor guardado no es fecha; fecha ISO deja el calendario', () => {
@@ -141,6 +191,20 @@ test('cliente: opciones de producción con "Sin asignar" primero y etiquetas del
     value => (value === null || value === undefined ? '' : String(value).trim()), esc);
   const html = productionOptions_cor([{ value: 'Fabricacion', label: 'Fabricación' }, { value: 'En Sitio', label: 'En sitio' }], 'En Sitio');
   assert.match(html, /^<option value="">Sin asignar<\/option><option value="Fabricacion">Fabricación<\/option><option value="En Sitio" selected>En sitio<\/option>/);
+  assert.match(productionOptions_cor([],'Anterior'),/value="Anterior" selected disabled/);
+});
+
+test('cliente: catálogo de producción se vuelve a leer y no conserva listas anteriores',async()=>{
+  const fragment=front.slice(front.indexOf('async function loadProductionCatalog_cor('),front.indexOf('async function populateProductionEditor_cor('));
+  const state={productionCatalogPromise:null}, calls=[];
+  let options=[{value:'A',label:'A'}];
+  const loader=new Function('state','personalEditorAllowed_cor','fetchJson_cor','queryParams_cor',fragment+'\nreturn loadProductionCatalog_cor;')(
+    state,()=>true,async path=>{calls.push(path);return {estatus_produccion:options};},()=>new URLSearchParams('modo_junta=1'));
+  assert.deepEqual(await Promise.all([loader(),loader()]),[options,options]);
+  assert.equal(calls.length,1);
+  options=[{value:'B',label:'B'}];
+  assert.deepEqual(await loader(),options);
+  assert.equal(calls.length,2);
 });
 
 test('cliente: columnas Fabricación y Evaluación Subcontrato usan el editor nuevo', () => {

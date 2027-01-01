@@ -10,7 +10,7 @@ const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const catalog={
   estados:[{codigo:'CDMX',nombre:'Ciudad de México'},{codigo:'EDOMEX',nombre:'Estado de Mexico'},{codigo:'JAL',nombre:'Jalisco'}],
   estatus:rules.STATUS_CODES_COR.map(codigo=>({codigo,nombre:rules.STATUS_LABELS_COR[codigo]})),
-  estatus_produccion:["En Bodega","En Produccion","En Sitio","En Transito","Liberando","Sin Produccion"].map(codigo=>({codigo,nombre:codigo}))
+  estatus_produccion:["En Bodega","En Produccion","En Sitio","En Transito","Liberando","Sin Produccion","En Aduana","Pendiente de liberación"].map(codigo=>({codigo,nombre:codigo}))
 };
 check(equal(h.stateCatalogValues_cor(catalog),catalog.estados),'Catalogo dinamico');
 check(h.stateCatalogValues_cor({estados:[]})===null&&h.stateCatalogValues_cor({estados:[{codigo:'JAL'},{codigo:'jal'}]})===null,'Catalogo vacio o ambiguo falla cerrado');
@@ -24,9 +24,11 @@ check(!h.stateOptions_cor(catalog,'JAL',escape).includes('valor anterior')&&h.st
 check(h.stateOptions_cor(catalog,'<x>',escape).includes('&lt;x>'),'Escapa legado');
 check(a.stateLocationCor('EDOMEX',catalog)==='Estado de Mexico'&&a.stateLocationCor('MEX',catalog)===null,'Ubicacion desde descripcion oficial');
 check(a.validateDraftCell('estado','CDMX',{},catalog,h).ok&&!a.validateDraftCell('estado','MEX',{},catalog,h).ok,'Altas valida estado');
-check(equal(h.productionStatusValues_cor(catalog).map(x=>x.codigo),["En Bodega","En Produccion","En Sitio","En Transito","Liberando","Sin Produccion"]),'Seis estatus de produccion en orden exacto');
+check(equal(h.productionStatusValues_cor(catalog),catalog.estatus_produccion),'Ocho valores reales, sin longitud fija');
 check(h.productionStatusValues_cor({estatus:catalog.estatus})===null,'No reutiliza los ocho estatus de Instalaciones');
-check(h.productionStatusValues_cor({estatus_produccion:catalog.estatus_produccion.slice(1)})===null,'No carga catalogo incompleto');
+check(equal(h.productionStatusValues_cor({estatus_produccion:catalog.estatus_produccion.slice(1)}),catalog.estatus_produccion.slice(1)),'Acepta cambios en el número de opciones');
+check(equal(h.productionStatusValues_cor({estatus_produccion:[]}),[]),'Catalogo vacio disponible: solo Sin asignar');
+check(h.validValue_cor('estatus_produccion','',{}, {estatus_produccion:[]}).ok,'Sin asignar aun sin valores');
 check(h.productionStatusValues_cor({estatus_produccion:Array(6).fill(catalog.estatus_produccion[0])})===null,'Rechaza catalogo ambiguo');
 for(const status of catalog.estatus_produccion)check(h.validValue_cor('estatus_produccion',status.codigo,{},catalog).ok,'Produccion valida '+status.codigo);
 for(const status of catalog.estatus){
@@ -71,25 +73,35 @@ check(admin.includes('loadEditableListsWithoutBlocking_cor(ensureContext_cor()')
 check(altas.includes('if(states?.isCatalogListField_cor(field))return states.catalogListOptions_cor')&&!altas.includes('STATE_LOCATION_BY_CODE'),'Alta sin mapa fijo');
 check(auto.includes('estados:await estadosCatalog_cor.listEstados_cor(db)'),'Endpoint existente integra catalogo');
 let calls=[],entries=catalog.estados.map(x=>({articulo:x.codigo,descripcion:x.nombre}));
-const executor={query:async(sql,params)=>{calls.push({sql,params});return [entries];}};
+let productionEntries=catalog.estatus_produccion.map(x=>({value:x.codigo}));
+const executor={query:async(sql,params)=>{calls.push({sql,params});return [sql.includes('DISTINCT TRIM(f.estatus_produccion)')?productionEntries:entries];}};
 const repositoryModule={exports:{}};
 new Function('require','module',repo)(()=>({}),repositoryModule);
+const productionRepoModule={exports:{}};
+new Function('require','module',read('backend/src/modules/instalaciones-administracion/instalaciones-administracion.repository.js'))(id=>{
+  if(id==='../../config/db')return executor;
+  if(id==='./instalaciones-administracion.constants')return require('../backend/src/modules/instalaciones-administracion/instalaciones-administracion.constants');
+  if(id==='./instalaciones-administracion.auto-rules')return rules;
+  throw Error(id);
+},productionRepoModule);
 const mod={exports:{}};
-new Function('require','module',server)(id=>{if(id==='../catalogo-general/catalogo-general.repository')return repositoryModule.exports;if(id==='./instalaciones-administracion.auto-rules')return rules;throw Error(id);},mod);
+new Function('require','module',server)(id=>{if(id==='../catalogo-general/catalogo-general.repository')return repositoryModule.exports;if(id==='./instalaciones-administracion.repository')return productionRepoModule.exports;if(id==='./instalaciones-administracion.auto-rules')return rules;throw Error(id);},mod);
 const states=mod.exports;
 check(equal(await states.listEstados_cor(executor),catalog.estados)&&equal(calls.at(-1).params,['General','Estado Abreviado'])&&calls.at(-1).sql.includes('activo=1'),'SQL parametrizado con catalogo activo');
 let n=calls.length;
 await states.assertCatalogChanges_cor(executor,[{marca:'X'},{estado:null},{estado:'MEX',estatus_produccion:'Anterior'}],[{estado:'MEX',estatus_produccion:'Anterior'}]);
 check(calls.length===n,'Sin cambio real no consulta ni bloquea historico');
 await states.assertCatalogChanges_cor(executor,[{estado:'CDMX',estatus_produccion:'En Sitio'},{estado:'EDOMEX',estatus_produccion:'En Transito'}]);
-check(calls.length===n+1,'Una lectura por lote');
+check(calls.length===n+2,'Una lectura por catálogo en todo el lote');
 n=calls.length;
-check(equal(states.PRODUCTION_STATUS_CODES_COR,['Fabricacion','En Transito','En Sitio','Sin Produccion']),'Fuente unica de cuatro estatus');
-check(equal(h.productionStatusValues_cor({estatus_produccion:catalog.estatus_produccion,estatus_produccion_v2:states.PRODUCTION_STATUS_CODES_COR.map(codigo=>({codigo,nombre:codigo}))}).map(x=>x.codigo),states.PRODUCTION_STATUS_CODES_COR),'Contrato nuevo prioriza cuatro opciones');
-for(const value of states.PRODUCTION_STATUS_CODES_COR)await states.assertCatalogChanges_cor(executor,{estatus_produccion:value});
+check(equal(await states.listProductionStatusValues_cor(executor),productionEntries.map(x=>x.value)),'Fuente única dinámica de ins_fl');
+check(equal(h.productionStatusValues_cor({estatus_produccion:catalog.estatus_produccion.slice(0,4),estatus_produccion_v2:catalog.estatus_produccion}),catalog.estatus_produccion),'Contrato vigente admite todas las opciones');
+await states.assertCatalogChanges_cor(executor,catalog.estatus_produccion.map(x=>({estatus_produccion:x.codigo})));
+check(calls.length===n+2,'Una consulta para leer el catálogo y una para validar todo el lote');
+n=calls.length;
 await states.assertCatalogChanges_cor(executor,{estatus_produccion:null});
 await states.assertCatalogChanges_cor(executor,{estatus_produccion:'04-M'},[{estatus_produccion:'04-M'}]);
-check(calls.length===n,'Produccion usa catalogo propio sin consulta extra; legado intacto');
+check(calls.length===n,'Vacío y valores sin cambio no consultan ni modifican el catálogo');
 let rejected=false;try{await states.assertCatalogChanges_cor(executor,{estado:'MEX'});}catch(e){rejected=e.code==='INSTALACIONES_ESTADO_INVALIDO'&&e.statusCode===400;}
 check(rejected,'Backend rechaza abreviatura no vigente');
 rejected=false;try{await states.assertCatalogChanges_cor(executor,{estatus_produccion:'09-X'});}catch(e){rejected=e.code==='INSTALACIONES_ESTATUS_PRODUCCION_INVALIDO'&&e.statusCode===400;}
@@ -117,10 +129,41 @@ const dependencies={
 };
 new Function('require','module',auto)(name=>{if(!Object.hasOwn(dependencies,name))throw Error(name);return dependencies[name];},autoModule);
 const response=await autoModule.exports.getEditCatalogs_cor({contextUser:{id_SB:1}});
-check(permissions.length===1&&equal(response.estatus,catalog.estatus)&&equal(response.estatus_produccion,catalog.estatus_produccion)&&equal(response.estatus_produccion_v2.map(x=>x.codigo),states.PRODUCTION_STATUS_CODES_COR)&&equal(response.estados,catalog.estados),'Endpoint devuelve ambos catalogos separados y conserva guard');
+check(permissions.length===1&&equal(response.estatus,catalog.estatus)&&equal(response.estatus_produccion,catalog.estatus_produccion)&&equal(response.estatus_produccion_v2,catalog.estatus_produccion)&&equal(response.estados,catalog.estados),'Ambos contratos devuelven el mismo catálogo dinámico y conservan guard');
+productionEntries=[{value:'NUEVO DESDE AIVEN'}];
+const updated=await autoModule.exports.getEditCatalogs_cor({contextUser:{id_SB:1}});
+check(equal(updated.estatus_produccion,[{codigo:'NUEVO DESDE AIVEN',nombre:'NUEVO DESDE AIVEN'}])&&equal(updated.estatus_produccion_v2,updated.estatus_produccion),'El endpoint refleja cambios en Aiven sin cambiar código');
+await states.assertCatalogChanges_cor(executor,{estatus_produccion:'NUEVO DESDE AIVEN'});
+await assert.rejects(states.assertCatalogChanges_cor(executor,{estatus_produccion:'En Sitio'}),{code:'INSTALACIONES_ESTATUS_PRODUCCION_INVALIDO'});
+productionEntries=[];
+await assert.rejects(states.assertCatalogChanges_cor(executor,{estatus_produccion:'NUEVO DESDE AIVEN'}),{code:'INSTALACIONES_ESTATUS_PRODUCCION_INVALIDO'});
 entries=[];
 rejected=false;try{await states.assertCatalogChanges_cor(executor,{estado:'CDMX'});}catch(e){rejected=e.code==='INSTALACIONES_ESTADOS_CATALOGO_NO_DISPONIBLE'&&e.statusCode===503;}
 check(rejected,'Backend falla cerrado si no hay estados');
 check(auto.split('estadosCatalog_cor.assertCatalogChanges_cor').length===3&&svc.split('estadosCatalog_cor.assertCatalogChanges_cor').length===4&&altaSvc.includes('.assertCatalogChanges_cor(connection,rows)'),'Todas las mutaciones humanas cubiertas');
 
+});
+
+test('Administración: abrir de nuevo la lista de producción fuerza catálogo actualizado',async()=>{
+  const source=read('modules/instalaciones-administracion/instalaciones-administracion_cor.js');
+  const ghost=read('modules/instalaciones-administracion/instalaciones-administracion-ghost_cor.js');
+  const start=source.indexOf('async function loadEditCatalog_cor(');
+  const end=source.indexOf('function loadEditableListsWithoutBlocking_cor(',start);
+  const st={editCatalog:null,editCatalogPromise:null};
+  let values=['A'],calls=0;
+  const loader=new Function('st','window','ensureContext_cor','isCurrentContext_cor','api','ROOT',source.slice(start,end)+'\nreturn loadEditCatalog_cor;')(
+    st,{},()=>1,()=>true,async()=>{
+      calls++;
+      return {estatus:[],vendedores:[],supervisores:[],estatus_produccion:values.map(codigo=>({codigo,nombre:codigo}))};
+    },'/api/instalaciones/administracion');
+  const initial=await loader();
+  values=['B','C'];
+  assert.equal(await loader(),initial);
+  const [fresh,same]=await Promise.all([loader(true),loader(true)]);
+  assert.deepEqual(fresh.estatus_produccion.map(x=>x.codigo),['B','C']);
+  assert.equal(same,fresh);
+  assert.equal(calls,2);
+  assert.match(ghost,/await loadCatalogs\(field==='estatus_produccion'\)/);
+  assert.match(source,/if\(st.editingDetail\)st.editCatalog=null/);
+  assert.match(source,/await loadEditCatalog_cor\(true\)/);
 });

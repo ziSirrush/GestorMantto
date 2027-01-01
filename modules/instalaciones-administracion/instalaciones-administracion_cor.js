@@ -9,7 +9,7 @@
   // [Aster | 2026-10-09 | ASTER-MG | FIX_INSTALACIONES_ADMINISTRACION_EDICION_FANTASMA_V001]
   // [Aster | 2026-10-09 | ASTER-MG | FIX_2_INSTALACIONES_ADMINISTRACION_AUTOGUARDADO_V001]
   // [Aster | 2026-10-09 | ASTER-MG | FIX_3_INSTALACIONES_ADMINISTRACION_INTEGRACION_QA_AUTOGUARDADO_V001]
-  const VERSION_COR='20261221-filtro-produccion-v001';
+  const VERSION_COR='20261221-filtro-produccion-v001-20261231-produccion-dinamica-v002';
   const ROOT='/api/instalaciones/administracion';
   const USER_IDS=new Set(['id_sup','id_asesor','id_admin']);
   const LABELS={
@@ -323,10 +323,8 @@
     }
     if(productionNode){
       const allowed=data.permisos?.estatus_produccion===true;
-      const labels=new Map([['Fabricacion','Fabricación'],['En Transito','En tránsito'],
-        ['En Sitio','En sitio'],['Sin Produccion','Sin producción'],['En Produccion','En producción']]);
       productionNode.innerHTML='<option value="">Todos los estatus</option>'+
-        (allowed?productionStatuses.map(value=>'<option value="'+esc(value)+'">'+esc(labels.get(value)||value)+'</option>').join(''):'');
+        (allowed?productionStatuses.map(value=>'<option value="'+esc(value)+'">'+esc(value)+'</option>').join(''):'');
       productionNode.disabled=!allowed;
       productionNode.value=allowed&&productionStatuses.includes(priorProduction)?priorProduction:'';
     }
@@ -560,6 +558,8 @@
   }
   function renderRecord(){
     st.editingDetail=ghostEditable_cor();
+    // La ficha vuelve a consultar las listas, incluido el catálogo dinámico de producción.
+    if(st.editingDetail)st.editCatalog=null;
     // Baseline visual independiente: una relectura tras otro PATCH no puede
     // reemplazar expected de campos que el usuario aun ve/captura.
     st.autoOriginal.clear();
@@ -714,11 +714,12 @@
   const isCatalogListField_cor=field=>personnelHelpers?.isCatalogListField_cor(field)===true;
   const listAvailable_cor=field=>personnelHelpers.catalogListAvailable_cor(field,st.editCatalog);
   const listOptionsFor_cor=(field,value)=>personnelHelpers.catalogListOptions_cor(field,st.editCatalog,value,esc);
-  async function loadEditCatalog_cor(){
+  async function loadEditCatalog_cor(force=false){
     const epoch=ensureContext_cor();
     if(window.ManttoAuth?.isViewingAs?.())throw new Error('El Visor de Usuarios es de solo lectura.');
-    if(st.editCatalog)return st.editCatalog;
     if(st.editCatalogPromise)return st.editCatalogPromise;
+    if(st.editCatalog&&!force)return st.editCatalog;
+    st.editCatalog=null;
     const pending=api(ROOT+'/catalogos-edicion').then(data=>{
       if(!isCurrentContext_cor(epoch)||st.editCatalogPromise!==pending)throw contextChangedError_cor();
       if(!Array.isArray(data?.estatus)||!Array.isArray(data?.vendedores)||!Array.isArray(data?.supervisores))
@@ -1235,7 +1236,7 @@
       if(editableBulkGroups_cor().some(g=>(g.editable_fields||[]).some(f=>USER_IDS.has(f))))await loadUsers();
       if(editableBulkGroups_cor().some(g=>(g.editable_fields||[]).some(isPersonalField_cor)))await loadPersonalCatalog_cor();
       if(editableBulkGroups_cor().some(g=>(g.editable_fields||[]).some(isCatalogListField_cor)))
-        await loadEditCatalog_cor().catch(()=>null);
+        await loadEditCatalog_cor(true).catch(()=>null);
       if(!isCurrentContext_cor(epoch)||seq!==st.bulkSeq||key!==st.selectedProject?.project_key)return false;
       st.bulkSnapshots=snapshots;st.bulkTouched.clear();st.bulkConflict=false;
       showPage_cor('multiple');renderBulkEditor_cor();status('Edicion multiple preparada','ready');

@@ -298,10 +298,13 @@ async function getEditCatalogs_cor(req) {
   const options=area=>users.filter(u=>u.area===area)
     .map(u=>({id_SB:Number(u.id_SB),iniciales:u.iniciales,
       nombre:String(u.nombre||'').trim()||null,correo:String(u.correo||'').trim()||null}));
+  const production=(await estadosCatalog_cor.listProductionStatusValues_cor(db))
+    .map(codigo=>({codigo,nombre:codigo}));
   return {
     estatus: rules.STATUS_CODES_COR.map(codigo=>({codigo,nombre:rules.STATUS_LABELS_COR[codigo]})),
-    estatus_produccion: estadosCatalog_cor.LEGACY_PRODUCTION_STATUS_CODES_COR.map(codigo=>({codigo,nombre:codigo})),
-    estatus_produccion_v2: estadosCatalog_cor.PRODUCTION_STATUS_CODES_COR.map(codigo=>({codigo,nombre:estadosCatalog_cor.PRODUCTION_STATUS_LABELS_COR[codigo]})),
+    // Ambos nombres se conservan por compatibilidad, con el mismo catálogo dinámico.
+    estatus_produccion: production,
+    estatus_produccion_v2: production,
     vendedores:options('Ventas'),supervisores:options('Instalaciones'),
     estados:await estadosCatalog_cor.listEstados_cor(db),
     reglas:{max_equipos_por_lote:MAX_MULTI_COR, solo_una_celda:true,

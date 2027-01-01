@@ -120,11 +120,16 @@
     return catalogOptionsHtml_cor(stateCatalogValues_cor(catalog),value,escape);
   }
   function productionStatusValues_cor(catalog){
-    // Priorizar el contrato vigente; conservar lectura del contrato anterior.
+    // Ambos contratos contienen los valores distintos de ins_fl; no hay número fijo de opciones.
     const list=catalog?.estatus_produccion_v2??catalog?.estatus_produccion;
-    if(!Array.isArray(list)||![4,6].includes(list.length))return null;
-    if(catalog?.estatus_produccion_v2&&list.length!==4)return null;
-    return stateCatalogValues_cor({estados:list});
+    if(!Array.isArray(list))return null;
+    const seen=new Set(),result=[];
+    for(const item of list){
+      const codigo=typeof item?.codigo==='string'?item.codigo.trim():'';
+      if(!codigo||seen.has(codigo))return null;
+      seen.add(codigo);result.push({codigo,nombre:codigo});
+    }
+    return result;
   }
   function productionStatusOptions_cor(catalog,value,escape){
     const options=productionStatusValues_cor(catalog);
@@ -384,12 +389,12 @@
       if (info) {info.textContent = message;info.dataset.state = kind;}
       announce(message, kind);
     }
-    async function loadCatalogs() {
-      if (catalogs) return catalogs;
+    async function loadCatalogs(force=false) {
       if (catalogPromise) return catalogPromise;
+      if (catalogs&&!force) return catalogs;
       const current = ctx(), serial = epoch;
-      const request = opts.loadEditCatalog ? opts.loadEditCatalog() : api(ROOT + '/catalogos-edicion');
-      catalogPromise = Promise.resolve(request).then(data => {
+      const request = opts.loadEditCatalog ? opts.loadEditCatalog(force) : api(ROOT + '/catalogos-edicion');
+      const pending = Promise.resolve(request).then(data => {
         if (!validCurrent(current,serial)) throw error_cor(
           'Cambio de sesion o proyecto.','ADMIN_V2_CONTEXT_CHANGED');
         if (!Array.isArray(data?.estatus) || !Array.isArray(data?.vendedores) ||
@@ -397,8 +402,9 @@
           'Catalogo de edicion no disponible.','ADMIN_V2_CATALOG_INVALID');
         catalogs = data;
         return data;
-      }).finally(() => {catalogPromise = null;});
-      return catalogPromise;
+      }).finally(() => {if(catalogPromise===pending)catalogPromise = null;});
+      catalogPromise=pending;
+      return pending;
     }
     function optionsFor(field,value) {
       if(isCatalogListField_cor(field))return catalogListOptions_cor(field,catalogs,value,esc);
@@ -578,7 +584,7 @@
             if(!personalValues_cor(field,personalCatalog))throw error_cor(
               'No están disponibles las iniciales del catálogo de personal.','ADMIN_PERSONAL_CATALOG_INVALID');
           }else{
-            await loadCatalogs();
+            await loadCatalogs(field==='estatus_produccion');
             if(isCatalogListField_cor(field)&&!catalogListAvailable_cor(field,catalogs))throw error_cor(
               'Catalogo de opciones no disponible.','ADMIN_LIST_CATALOG_INVALID');
           }

@@ -3,7 +3,6 @@ const test=require('node:test'), assert=require('node:assert/strict');
 const constants=require('../backend/src/modules/instalaciones-administracion/instalaciones-administracion.constants');
 const rules=require('../backend/src/modules/instalaciones-administracion/instalaciones-administracion.auto-rules');
 const policy=require('../backend/src/modules/instalaciones-administracion/instalaciones-administracion.field-policy');
-const states=require('../backend/src/modules/instalaciones-administracion/instalaciones-administracion.estados.service');
 const ghost=require('../modules/instalaciones-administracion/instalaciones-administracion-ghost_cor.js').helpers;
 const altas=require('../modules/instalaciones-administracion/instalaciones-administracion-altas-captura_cor.js').helpers;
 const order='supervisor_fl estado referencia_sitio proyecto estatus fecha_visita comentarios_fl avance_oc avance_mo avance_aj fecha_posible_recepcion_cubo fecha_posible_inicio_ajuste tipo_equipo numero_equipo_fabrica marca modelo numero_pisos numero_desembarques numero_puertas velocidad_ms capacidad_kg entrepiso_mm longitud_mm ancho_peldano_mm vendedor carpeta_fisica recepcion_carpeta numero_contrato cliente meses_mantenimiento_gratuito meses_garantia_actas meses_garantia_sitio meses_garantia_restantes fecha_cpvp estatus_produccion fecha_descarga fecha_colocacion_esc_ramp fecha_ccnr fecha_ccr subcontratista fecha_inicio_montaje fecha_fin_montaje_planeado fecha_fin_montaje_modificado fecha_fin_montaje_real dias_restantes fecha_cti fecha_revision_supervisor fecha_minuta_revision_ajuste fecha_liberacion_ajuste ajustador fecha_inicio_ajuste fecha_fin_ajuste_planeado fecha_fin_ajuste_modificado fecha_fin_ajuste_real fecha_reporte_ajuste fecha_protocolo_aceptacion estatus_inspeccion_calidad pendientes_calidad fecha_entrega_cliente formato_caf_pg estatus_equipo_entrega anio_termino semanas_instalacion funcionamiento nomenclatura contacto_cliente_sitio estado_localizacion direccion_proyecto id_proyecto ph_ns ov_ns cliente_ns dias_sin_visita dias_sin_ccnr estatus_completo supervisor_nombre correo_supervisor certificado_regulador proyeccion_entrega presupuesto_mantenimiento_cem costo_mensual_mantenimiento_cem categoria codigo_mantenimiento evaluacion_subcontrato condiciones_obra equipos_mojados minuta_interfon ciudad sup_1 clientes_vip'.split(' ');
@@ -41,11 +40,12 @@ test('fechas nulas, nuevas fechas de obra y CCNR no aplica',()=>{
   assert.deepEqual(ghost.validValue_cor('fecha_ccnr','',{kind:'date'}),{ok:true,value:null});
   assert.throws(()=>policy.normalizeEditedFields_cor({fecha_descarga:'N/A'}));
 });
-test('catalogo cuatro materiales y preservacion de historicos',()=>{
-  assert.deepEqual(states.PRODUCTION_STATUS_CODES_COR,['Fabricacion','En Transito','En Sitio','Sin Produccion']);
-  states.assertProductionStatus_cor({estatus_produccion:'En Bodega'},[{estatus_produccion:'En Bodega'}]);
-  assert.throws(()=>states.assertProductionStatus_cor({estatus_produccion:'En Bodega'}));
-  const catalog={estatus_produccion_v2:states.PRODUCTION_STATUS_CODES_COR.map(codigo=>({codigo,nombre:states.PRODUCTION_STATUS_LABELS_COR[codigo]}))};
-  assert.deepEqual(ghost.productionStatusValues_cor(catalog).map(x=>x.codigo),states.PRODUCTION_STATUS_CODES_COR);
-  assert.ok(ghost.productionStatusOptions_cor(catalog,'',String).includes('Fabricación'));
+test('catálogo de producción dinámico y preservación de históricos',()=>{
+  const values=['Fabricacion','En Transito','En Sitio','Sin Produccion','En Bodega','En Aduana','En Produccion','Liberando'];
+  const catalog={estatus_produccion_v2:values.map(codigo=>({codigo,nombre:codigo}))};
+  assert.deepEqual(ghost.productionStatusValues_cor(catalog).map(x=>x.codigo),values);
+  assert.ok(ghost.productionStatusOptions_cor(catalog,'',String).includes('En Aduana'));
+  assert.ok(ghost.validValue_cor('estatus_produccion','En Bodega',{},catalog).ok);
+  assert.ok(!ghost.validValue_cor('estatus_produccion','Anterior',{},catalog).ok);
+  assert.ok(ghost.productionStatusOptions_cor(catalog,'Anterior',String).includes('value="Anterior" selected disabled'));
 });
